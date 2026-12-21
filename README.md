@@ -2,9 +2,10 @@
 
 [![CI](https://github.com/danielclasen/deckz/actions/workflows/ci.yml/badge.svg)](https://github.com/danielclasen/deckz/actions/workflows/ci.yml)
 
-Plug a Stream Deck into an ESP32-S3 and put it on Wi-Fi or Ethernet. The ESP32 hosts
-USB, draws the keys and forwards presses. No computer needs to sit beside
-the Deck.
+Plug a Stream Deck into an ESP32-S3 and put it on Wi-Fi or Ethernet.
+The ESP32 hosts USB, draws the keys and forwards presses. With the
+Waveshare PoE module, one Ethernet cable brings power and data to the
+desk. No computer needs to sit beside the Deck.
 
 * **Companion Satellite** displays a remote Bitfocus Companion layout and
   sends press and release events back to the server.
@@ -18,15 +19,15 @@ the Deck.
 Both profiles target the 15-key Elgato Stream Deck MK.2 Scissor
 (`0fd9:00a5`). Other USB product IDs are rejected.
 
-| Board | Entry file | First connection |
+| Tested board | Entry file | First connection |
 | --- | --- | --- |
-| Dual USB-C ESP32-S3 N16R8 | [deckz.yaml](deckz.yaml) | Flash via COM, then use Wi-Fi |
-| Waveshare ESP32-S3-POE-ETH-M | [deckz-eth.yaml](deckz-eth.yaml) | Flash via USB-C with PoE disconnected, then use Ethernet |
+| [Dual USB-C ESP32-S3 N16R8](docs/HARDWARE.md#dual-usb-c-wi-fi-board) | [deckz.yaml](deckz.yaml) | [Flash via COM](docs/BUILDING.md#dual-usb-c-wi-fi), then use Wi-Fi |
+| [Waveshare ESP32-S3-POE-ETH-M](docs/HARDWARE.md#waveshare-esp32-s3-poe-eth-m) | [deckz-eth.yaml](deckz-eth.yaml) | [Flash via USB-C](docs/BUILDING.md#waveshare-ethernet) with PoE disconnected, then use Ethernet |
 
 **Check the [power and wiring guide](docs/HARDWARE.md) before connecting
 hardware.** The dual-port prototype required a rear USB-OTG solder bridge.
-Keep its modified USB port away from PCs. The Waveshare uses a different
-power circuit. Never connect its USB-C port to the PC while using PoE.
+Keep its modified USB port away from PCs. The Waveshare worked without
+soldering. **Never connect its USB-C port to a PC while using PoE.**
 
 ## Get started
 

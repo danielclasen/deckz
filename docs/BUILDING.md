@@ -46,32 +46,53 @@ An update interrupts controls. Retain serial access for recovery.
 
 Read [Waveshare wiring](HARDWARE.md#waveshare-esp32-s3-poe-eth-m) first.
 Connect only USB-C to the PC. Leave the Ethernet cable and Deck unplugged.
-Identify the board by its USB serial ID. Back up existing firmware before
-writing. These examples use esptool 5 and a 16 MB board.
+Identify the board by its USB serial ID. These examples use esptool 5
+and a 16 MB board. Build the image first.
 
 ```sh
 esphome config deckz-eth.yaml
 esphome compile deckz-eth.yaml
-PORT=/dev/ttyACM0  # replace with the verified serial device
-esptool --chip esp32s3 --port "$PORT" read-flash 0 0x1000000 original.bin
-esptool --chip esp32s3 --port "$PORT" verify-flash 0 original.bin
-IMAGE=.esphome/build/deckz-eth/build/firmware.factory.bin
-esptool --chip esp32s3 --port "$PORT" --after no-reset write-flash 0 "$IMAGE"
-esptool --chip esp32s3 --port "$PORT" --after no-reset verify-flash 0 "$IMAGE"
 ```
 
-Check that each command succeeded before continuing. Use a fresh backup
-filename for every board. ESPHome versions with different build layouts
-print the factory image path at the end of compilation. Use the complete
-factory image for the initial flash. The device stays in download mode
-until power is removed.
+Check the factory image path in the successful build output. Replace
+`PORT` below with the verified device. The block creates a private
+backup directory outside the checkout and stops on a failed command.
+Keep the backup secure. It can contain credentials.
+
+```sh
+(
+  set -eu
+  umask 077
+  PORT=/dev/ttyACM0
+  IMAGE=.esphome/build/deckz-eth/build/firmware.factory.bin
+  test -s "$IMAGE"
+  BACKUP=$(mktemp -d "$HOME/deckz-backup.XXXXXXXX")/original.bin
+  printf 'Backup location: %s\n' "$BACKUP"
+  esptool --chip esp32s3 --port "$PORT" read-flash 0 0x1000000 "$BACKUP"
+  esptool --chip esp32s3 --port "$PORT" verify-flash 0 "$BACKUP"
+  esptool --chip esp32s3 --port "$PORT" --after no-reset write-flash 0 "$IMAGE"
+  esptool --chip esp32s3 --port "$PORT" --after no-reset verify-flash 0 "$IMAGE"
+)
+```
+
+Confirm the final verification succeeded. The board stays in download
+mode until power is removed. If you need to repeat the procedure, see
+[serial recovery](HARDWARE.md#one-usb-c-port-two-roles).
 
 **Unplug USB-C before connecting the PoE cable.** Allow time for DHCP.
 Open `http://deckz-eth.local/` or use the lease address. Verify logs over
-the encrypted native API. Later updates use Ethernet OTA.
+the encrypted native API, then stop the log stream with Ctrl-C.
 
 ```sh
 esphome logs deckz-eth.yaml --device deckz-eth.local
+```
+
+After checking power, plug the Deck into USB-C and follow the
+[first connection checks](USAGE.md#first-connection). Leave the Deck
+connected for later Ethernet OTA updates. Each update restarts the
+bridge and briefly interrupts controls.
+
+```sh
 esphome run deckz-eth.yaml --device deckz-eth.local
 ```
 
@@ -90,10 +111,20 @@ preserving relative locations.
 
 Merge the required keys for the selected entry into the existing secrets file.
 Reuse existing Wi-Fi entries when they match. Never overwrite unrelated
-secrets. Validate the deckz entry, then install via serial or use wireless
-installation if the same node is already provisioned with the OTA password.
-Device Builder manages firmware. The Ethernet configuration enables the
-encrypted native API for network logs. The Wi-Fi example omits the API.
+secrets. Validate the deckz entry. For a new Waveshare use the
+[first flash procedure](#waveshare-ethernet) above. For an existing
+node, keep the same name, OTA password and API key. The **Wirelessly**
+choice in Device Builder uses the network, including wired Ethernet.
+Use it for logs and later updates. The Ethernet profile enables the
+encrypted native API for logs. The Wi-Fi example omits the API.
+
+If both boards share a Device Builder installation, give each board
+its own web and OTA passwords. For example, put the Ethernet copies of
+`boards/`, `packages/` and `components/` under `deckz-eth/`. Keep
+`deckz-eth.yaml` at the top level, prefix its two include paths with
+`deckz-eth/` and change the local component path in its copy of
+`packages/bridge.yaml` to `deckz-eth/components`. Update the two
+password references in that copy to match the Ethernet secrets.
 
 ## Checks without hardware
 

@@ -91,6 +91,12 @@ octal PSRAM.
 
 ### One USB-C port, two roles
 
+| Phase | RJ45 | USB-C |
+| --- | --- | --- |
+| First flash or serial recovery | Unplugged | PC with a data cable |
+| Network check | Active 802.3af PoE | Unplugged |
+| Normal use and Ethernet OTA | Active 802.3af PoE | Stream Deck with a data cable |
+
 **Never apply PoE while a PC or another source is connected to USB-C.**
 The [Waveshare schematic](https://files.waveshare.com/wiki/ESP32-S3-ETH/ESP32-S3-ETH-Schematic.pdf)
 shows USB VCC and POE_5V on the same side of D1. That diode does not
@@ -118,6 +124,18 @@ USB reset cannot physically interrupt a fixed VBUS connection.
 
 ### Verification status
 
-The initial board passed identification, a full flash backup and factory
-image read-back verification. A successful flash alone does not establish
-PoE operation, USB power stability or Deck compatibility.
+The following checks passed on one ESP32-S3-POE-ETH-M with its PoE
+module, an MK.2 Scissor, ESPHome 2026.12.2 and Companion 5.1.5.
+
+| Check | Observed result |
+| --- | --- |
+| Power and networking | One Ethernet cable powered the board and provided a DHCP lease. No solder changes were needed. |
+| USB host | The unmodified USB-C socket powered and enumerated the Deck with a direct data cable. |
+| Companion Satellite | All 15 key images arrived. Two physical key presses changed pages in both directions. |
+| USB recovery | **Reset USB** reattached the Deck and restored the cached images without a cable change. |
+| Management | Encrypted native API logs and an Ethernet OTA update worked with the Deck connected. |
+| Reboot | After **Restart bridge**, USB and Companion reconnected and all 15 images arrived again. |
+
+The test did not measure downstream voltage under load, current limiting
+or performance with other cable and PCB revisions. USB-C compliance
+and downstream current capacity remain unverified.

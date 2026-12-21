@@ -10,6 +10,20 @@ profile uses wired DHCP only. Check **Ethernet IP** and **Ethernet MAC**
 in the web UI. For network logs use the matching encrypted API key in
 Device Builder. The bridge keeps running without a connected API client.
 
+## First connection
+
+1. Follow the [wiring guide](HARDWARE.md) for your board. On the Waveshare,
+   verify **Ethernet IP** with the USB-C port empty before adding the Deck.
+2. Connect the Deck. Check that **USB connected** turns on and **USB
+   attachments** increases. With a fresh standalone configuration, look
+   for 15 numbered keys and an increasing **Images delivered** counter.
+3. Before configuring MQTT or Companion, set **Key 01** to `HELLO` and
+   press it. The key should highlight until released. On an existing
+   Companion setup, test with a pair of page navigation buttons.
+4. To check recovery, choose **Reset USB**. The Deck should reattach
+   and redraw all 15 keys. **Restart bridge** reboots the controller
+   and briefly drops the network link. Both counters reset on reboot.
+
 ## Standalone controls
 
 Leave **Companion host** empty. Keys run left to right, top to bottom,
@@ -50,6 +64,10 @@ mosquitto_pub -h broker.example -t deckz/label/1 -m LIVE
 3. Configure the surface in Companion and change a button to confirm
    image delivery. The prototype was tested with Companion 5.1.5.
 
+Moving the same Deck to a second ESP creates a separate Satellite
+surface. Select the desired page on the new surface. The original
+bridge can remain connected to Companion with its USB port empty.
+
 After an OTA reboot, allow time for the previous Satellite session to
 expire. Unacknowledged registrations are retried automatically. Check
 **Companion linked** separately from **USB connected**. A bridge can
@@ -65,6 +83,8 @@ through restarts, while the image cache is volatile.
 | Symptom | Check |
 | --- | --- |
 | Dark Deck | Stop and check [VBUS and wiring](HARDWARE.md). |
+| Ethernet node missing | Check the PoE module, switch port, link and DHCP lease. Use the lease address if mDNS does not cross subnets. |
+| Network logs fail | For Ethernet, check the API key and TCP 6053. A request to `/events` uses the web server. Check that you selected the Ethernet YAML with `api:` enabled. |
 | USB connected stays off | Verify data cable, VID:PID and the selected profile’s logs. Try **Reset USB** after checking power. |
 | Blank images | Watch **Images delivered** and **USB attachments**. Check Companion connectivity and page content. |
 | Companion disconnects | Check routing, the TCP listener and firewall. A running web UI alone does not establish Satellite connectivity. |
