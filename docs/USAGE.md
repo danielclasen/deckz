@@ -1,8 +1,14 @@
 # Using deckz
 
-Open `http://deckz.local/` or the IP from your DHCP server. Log in as
-`admin` with the web password. If Wi-Fi fails for 30 seconds, join
-**deckz Setup** with the setup password and use the captive portal.
+Use `http://deckz.local/` on Wi-Fi or `http://deckz-eth.local/` on
+Ethernet. The DHCP address works if mDNS is unavailable. Log in as
+`admin` with the web password.
+
+The Wi-Fi profile starts **deckz Setup** after 30 seconds without Wi-Fi.
+Join with the setup password and use the captive portal. The Ethernet
+profile uses wired DHCP only. Check **Ethernet IP** and **Ethernet MAC**
+in the web UI. For network logs use the matching encrypted API key in
+Device Builder. The bridge keeps running without a connected API client.
 
 ## Standalone controls
 
@@ -54,7 +60,7 @@ through restarts, while the image cache is volatile.
 | Symptom | Check |
 | --- | --- |
 | Dark Deck | Stop and check [VBUS and wiring](HARDWARE.md). |
-| USB connected stays off | Verify data cable, VID:PID and COM logs. Try **Reset USB** after checking power. |
+| USB connected stays off | Verify data cable, VID:PID and the selected profile’s logs. Try **Reset USB** after checking power. |
 | Blank images | Watch **Images delivered** and **USB attachments**. Check Companion connectivity and page content. |
 | Companion disconnects | Check routing, the TCP listener and firewall. A running web UI alone does not establish Satellite connectivity. |
 | MQTT linked stays off | Check broker access and anonymous client policy. Leave MQTT disabled if your broker requires credentials. |

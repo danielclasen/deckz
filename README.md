@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/danielclasen/deckz/actions/workflows/ci.yml/badge.svg)](https://github.com/danielclasen/deckz/actions/workflows/ci.yml)
 
-Plug a Stream Deck into an ESP32-S3 and put it on Wi-Fi. The ESP32 hosts
+Plug a Stream Deck into an ESP32-S3 and put it on Wi-Fi or Ethernet. The ESP32 hosts
 USB, draws the keys and forwards presses. No computer needs to sit beside
 the Deck.
 
@@ -10,28 +10,34 @@ the Deck.
   sends press and release events back to the server.
 * **Standalone** runs without Companion. Set labels and HTTP actions in a
   browser, send MQTT labels or subscribe to button events.
-* **ESPHome** provides OTA updates, local web controls, Wi-Fi setup and
+* **ESPHome** provides OTA updates, local web controls, networking and
   diagnostics. Cached images are redrawn after USB reconnects.
 
 ## Hardware first
 
-The tested combination is a dual USB-C ESP32-S3 N16R8 and a 15-key Elgato
-Stream Deck MK.2 Scissor (`0fd9:00a5`). Other USB product IDs are rejected.
-The prototype needed a **rear USB-OTG solder bridge** to power the Deck.
-After that modification the native port can supply power. **Keep it away
-from PCs and other power sources.** Read the [hardware guide](docs/HARDWARE.md)
-before wiring anything. Loaded voltage still needs independent verification.
+Both profiles target the 15-key Elgato Stream Deck MK.2 Scissor
+(`0fd9:00a5`). Other USB product IDs are rejected.
+
+| Board | Entry file | First connection |
+| --- | --- | --- |
+| Dual USB-C ESP32-S3 N16R8 | [deckz.yaml](deckz.yaml) | Flash via COM, then use Wi-Fi |
+| Waveshare ESP32-S3-POE-ETH-M | [deckz-eth.yaml](deckz-eth.yaml) | Flash via USB-C with PoE disconnected, then use Ethernet |
+
+**Check the [power and wiring guide](docs/HARDWARE.md) before connecting
+hardware.** The dual-port prototype required a rear USB-OTG solder bridge.
+Keep its modified USB port away from PCs. The Waveshare uses a different
+power circuit. Never connect its USB-C port to the PC while using PoE.
 
 ## Get started
 
-1. Clone this repository and follow [Building and flashing](docs/BUILDING.md).
-   Use the **COM** port for the first install.
-2. With the power path verified, connect the Deck to **USB** using a data
-   cable. Open `http://deckz.local/` and check **USB connected**.
+1. Follow [Building and flashing](docs/BUILDING.md) for your profile.
+2. Open `http://deckz.local/` for Wi-Fi or `http://deckz-eth.local/` for
+   Ethernet. Verify power and connect the Deck with a USB data cable.
+   Check **USB connected**.
 3. Set **Key 01** to `HELLO` or enter a **Companion host**. See
-   [Using deckz](docs/USAGE.md) for examples and troubleshooting.
+   [Using deckz](docs/USAGE.md) for controls and troubleshooting.
 
-Keep deckz on a trusted network. Control traffic is unencrypted.
+Keep deckz on a trusted network. Web and Satellite traffic is unencrypted.
 The [architecture](docs/ARCHITECTURE.md) explains the USB workaround and
 how to add board profiles. Contributions follow [AGENTS.md](AGENTS.md).
 

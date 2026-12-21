@@ -1,0 +1,21 @@
+esphome:
+  name: deckz-eth
+  friendly_name: deckz Ethernet
+
+packages:
+  board: !include boards/waveshare-s3-eth.yaml
+  bridge: !include packages/bridge.yaml
+
+# The USB socket is assigned to the Deck after flashing. Use encrypted
+# network logs without requiring a persistent Home Assistant connection.
+api:
+  encryption:
+    key: !secret deckz_eth_api_key
+  reboot_timeout: 0s
+
+text_sensor:
+  - platform: ethernet_info
+    ip_address:
+      name: Ethernet IP
+    mac_address:
+      name: Ethernet MAC

@@ -11,15 +11,34 @@ case "${1:-native}" in
     "$tmp/satellite"
     ;;
   config|compile)
-    cp -R boards components packages deckz.yaml "$tmp/"
+    target=${2:-deckz.yaml}
+    case "$target" in
+      deckz.yaml|deckz-eth.yaml) ;;
+      *) echo "Unknown configuration: $target" >&2; exit 2 ;;
+    esac
+    cp -R boards components packages tests/profiles.py "$target" "$tmp/"
     cd "$tmp"
-    python3 - <<'PY'
+    python3 - "$target" <<'PY'
+import base64
 import secrets
+import sys
+
 with open("secrets.yaml", "x") as f:
-    for key in ("wifi_ssid", "wifi_password", "deckz_setup_password", "deckz_web_password", "deckz_ota_password"):
+    keys = ["deckz_web_password", "deckz_ota_password"]
+    if sys.argv[1] == "deckz.yaml":
+        keys.extend(["wifi_ssid", "wifi_password", "deckz_setup_password"])
+    else:
+        key = base64.b64encode(secrets.token_bytes(32)).decode()
+        print(f'deckz_eth_api_key: "{key}"', file=f)
+    for key in keys:
         print(f'{key}: "{secrets.token_urlsafe(16)}"', file=f)
 PY
-    esphome "$1" deckz.yaml
+    if [ "$1" = config ]; then
+        esphome config "$target" > expanded.yaml || { cat expanded.yaml >&2; exit 1; }
+        python3 profiles.py "$target" expanded.yaml
+    else
+        esphome compile "$target"
+    fi
     ;;
-  *) echo "usage: tools/check [native|config|compile]" >&2; exit 2 ;;
+  *) echo "usage: tools/check [native|config|compile] [deckz.yaml|deckz-eth.yaml]" >&2; exit 2 ;;
 esac

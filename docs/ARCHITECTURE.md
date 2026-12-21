@@ -11,9 +11,11 @@ Stream Deck <-> USB worker <-> key snapshots -> ESPHome loop
 
 ## Component boundaries
 
-* `deckz.yaml` composes Wi-Fi, a board profile and the shared
-  `packages/bridge.yaml` entities. Component code lives in
-  `components/deck_bridge`. Its Python entry point requests ESP-IDF
+* `deckz.yaml` selects Wi-Fi and `deckz-eth.yaml` selects the Waveshare
+  W5500 profile. Both use the same S3 memory and USB settings. The
+  Ethernet profile uses an interrupt pin and a 20 MHz SPI clock. Network
+  diagnostics live in the entry files. Both share `packages/bridge.yaml`.
+  The Python entry point in `components/deck_bridge` requests ESP-IDF
   components and the Espressif JPEG encoder.
 * `deck_usb.cpp` owns the USB client, transfers and reattachment.
   A daemon services library events. The USB worker queues key snapshots.

@@ -20,8 +20,6 @@ sensor:
     update_interval: 5s
   - platform: uptime
     name: Uptime
-  - platform: wifi_signal
-    name: WiFi signal
 external_components:
   - source:
       type: local

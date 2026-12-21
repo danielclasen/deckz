@@ -1,0 +1,14 @@
+# ESP32-S3-ETH / ESP32-S3-POE-ETH-M, 16 MB flash and 8 MB octal PSRAM.
+# Native GPIO19/20 stay with USB host. UART0 logs are on the pin header.
+packages:
+  controller: !include s3-n16r8.yaml
+
+ethernet:
+  type: W5500
+  clk_pin: GPIO13
+  mosi_pin: GPIO11
+  miso_pin: GPIO12
+  cs_pin: GPIO14
+  interrupt_pin: GPIO10
+  reset_pin: GPIO9
+  clock_speed: 20MHz

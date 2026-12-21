@@ -1,5 +1,7 @@
 # Hardware and power
 
+## Dual USB-C Wi-Fi board
+
 | Part | Tested setup |
 | --- | --- |
 | Controller | Long dual USB-C ESP32-S3 development board, ESP32-S3-WROOM-1 N16R8, 16 MB flash, 8 MB octal PSRAM |
@@ -14,7 +16,7 @@ The build uses the ESP32-S3-DevKitC-1 target. The
 has different connectors. Its schematic cannot establish jumper wiring on
 this board. An ESP32-C3 cannot run this native USB host profile.
 
-## What changed on the prototype
+### What changed on the prototype
 
 With COM powered and the Deck on USB, both the inline meter and the Deck
 stayed dark. The two halves of the **USB-OTG** footprint on the underside
@@ -46,7 +48,7 @@ can backfeed the board or a computer. Never use that port for flashing,
 a charger, a second host or a hub that feeds power upstream. Use COM
 for service. A software USB reset cannot open a solder link.
 
-## Before reproducing this setup
+### Before reproducing this setup
 
 1. Unplug all cables. Verify the exact PCB revision and trace the
    unpowered jumper with a meter and the board schematic. Confirm the
@@ -69,10 +71,53 @@ Meter accuracy and cable drop were unresolved. The Deck subsequently
 worked without the meter. Successful enumeration does not validate the
 power path. Verify supply stability before unattended operation.
 
-## Future boards
+## Waveshare ESP32-S3-POE-ETH-M
 
-The Waveshare ESP32-S3-ETH-M with PoE HAT is a candidate only. Before
-adding a profile, verify native USB routing, Ethernet pin conflicts,
-VBUS switching, backfeed protection and the PoE converter's spare current
-under simultaneous network and display load. Do not copy this solder
-modification to another board. See [Adding hardware](ARCHITECTURE.md#adding-hardware).
+The [Waveshare product page](https://www.waveshare.com/esp32-s3-eth.htm)
+identifies the -M kit as the ETH board with pre-soldered headers and a
+PoE module. The [board wiki](https://www.waveshare.com/wiki/ESP32-S3-ETH)
+describes the W5500 and IEEE 802.3af power option. Use
+`deckz-eth.yaml` for wired DHCP. The controller has 16 MB flash and 8 MB
+octal PSRAM.
+
+| Function | GPIO |
+| --- | --- |
+| W5500 reset, active low | 9 |
+| W5500 interrupt, active low | 10 |
+| SPI MOSI / MISO | 11 / 12 |
+| SPI clock / chip select | 13 / 14 |
+| Native USB D− / D+ | 19 / 20 |
+| UART0 TX / RX on the headers | 43 / 44 |
+
+### One USB-C port, two roles
+
+**Never apply PoE while a PC or another source is connected to USB-C.**
+The [Waveshare schematic](https://files.waveshare.com/wiki/ESP32-S3-ETH/ESP32-S3-ETH-Schematic.pdf)
+shows USB VCC and POE_5V on the same side of D1. That diode does not
+isolate the two sources. The Type-C connector has 5.1 kΩ pull-downs on
+CC1 and CC2. These advertise a sink. Host firmware can drive the USB data
+pair but cannot change the fixed CC resistors. This is not a general
+purpose USB-C power source.
+
+1. With the Ethernet cable unplugged, use USB-C for the
+   [initial flash](BUILDING.md#waveshare-ethernet).
+2. Disconnect USB-C entirely. Fit the PoE module with power disconnected
+   and check its orientation. Connect the board's RJ45 jack to an active
+   IEEE 802.3af port. Verify DHCP and network logs before attaching the Deck.
+3. Check your PCB revision and the power budget, including the Deck,
+   board and cable losses. Verify the USB voltage under load. A dark
+   peripheral or missing enumeration may indicate a Type-C role issue.
+   Stop if the supply is unstable. Do not copy the other board's solder
+   modification or inject power from another USB source.
+4. For serial recovery unplug PoE and the Deck first. Hold BOOT while
+   connecting USB-C to the PC, then release BOOT to enter download mode.
+
+The firmware uses UART0 and encrypted network logs. When the application
+takes over the native port the USB serial device may disappear. A logical
+USB reset cannot physically interrupt a fixed VBUS connection.
+
+### Verification status
+
+The initial board passed identification, a full flash backup and factory
+image read-back verification. A successful flash alone does not establish
+PoE operation, USB power stability or Deck compatibility.
