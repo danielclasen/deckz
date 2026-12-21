@@ -20,8 +20,20 @@ int main() {
   };
   assert(parse("KEY-STATE DEVICEID=test KEY=1") && target == -2);
   assert(!parse("ADD-DEVICE OK DEVICEID=test") && !p.registered);
+  // A new connection can receive keepalives while the old session expires.
+  const uint32_t opened = UINT32_MAX - 1000;
+  assert(!p.registration_expired(opened, opened + 5999));
+  assert(p.registration_expired(opened, opened + 6000));
   assert(parse("BEGIN CompanionVersion=4.0\r") && response == hello("test"));
+  assert(parse("PONG deck") && p.requested && !p.registered);
+  assert(parse("ADD-DEVICE OK DEVICEID=other") && !p.registered);
+  assert(p.registration_expired(opened, opened + 6100));
+  p.reset();
+  assert(!p.registered && !p.requested);
+  response.clear();
+  assert(parse("BEGIN") && response == hello("test"));
   assert(parse("ADD-DEVICE OK DEVICEID=\"test\"") && p.registered);
+  assert(!p.registration_expired(0, 90000));
   assert(parse("PING 420") && response == "PONG 420\n");
   assert(parse("KEY-STATE DEVICEID=test KEY=14 BITMAP=\"" + std::string(20736, 'A') + "\"") && target == 14);
   assert(parse("KEY-STATE DEVICEID=test KEY=15") && target == 14);

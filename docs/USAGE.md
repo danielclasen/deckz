@@ -50,6 +50,11 @@ mosquitto_pub -h broker.example -t deckz/label/1 -m LIVE
 3. Configure the surface in Companion and change a button to confirm
    image delivery. The prototype was tested with Companion 5.1.5.
 
+After an OTA reboot, allow time for the previous Satellite session to
+expire. Unacknowledged registrations are retried automatically. Check
+**Companion linked** separately from **USB connected**. A bridge can
+register with Companion before a Deck is plugged in.
+
 A configured host reserves all keys for Companion even during reconnects.
 Standalone actions stay disabled to avoid unintended triggers. Clear the
 host field to return to standalone mode. Key settings and hosts persist

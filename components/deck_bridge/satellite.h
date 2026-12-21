@@ -57,6 +57,14 @@ struct Protocol {
   std::string id;
   bool registered = false, requested = false;
   explicit Protocol(std::string name) : id(std::move(name)) {}
+  void reset() { registered = requested = false; }
+
+  // Companion may send the duplicate-ID error to a previous connection.
+  // PONG traffic on the new socket must not extend registration forever.
+  bool registration_expired(uint32_t opened, uint32_t now) const {
+    return !registered && now - opened >= 6000;
+  }
+
   template <class Send, class Bitmap>
   bool line(std::string_view s, Send send, Bitmap bitmap) {
     if (s.size() > MAX_LINE) return false;

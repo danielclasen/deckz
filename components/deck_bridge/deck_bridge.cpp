@@ -110,7 +110,7 @@ struct Runtime {
   std::string host, broker, line;
   esp_mqtt_client_handle_t mqtt = nullptr;
   int sock = -1;
-  uint32_t last_rx = 0, last_ping = 0, retry = 0;
+  uint32_t opened = 0, last_rx = 0, last_ping = 0, retry = 0;
   uint16_t held = 0;
   bool broken = false;
   explicit Runtime(std::string id) : proto(id) {}
@@ -123,7 +123,7 @@ struct Runtime {
     line.clear();
     broken = false;
     satellite_ok = false;
-    proto.registered = proto.requested = false;
+    proto.reset();
     retry = millis() + 4000;
   }
   bool write(const std::string& s) {
@@ -163,7 +163,7 @@ struct Runtime {
       sock = dial(host);
       retry = now + 5000;
       if (sock < 0) return;
-      last_rx = last_ping = millis();
+      opened = last_rx = last_ping = millis();
     }
     char buf[1536];
     for (int i = 0; i < 16 && !broken; i++) {
@@ -183,6 +183,11 @@ struct Runtime {
       }
     }
     now = millis();
+    if (proto.registration_expired(opened, now)) {
+      ESP_LOGW(TAG, "Satellite registration timed out, reconnecting");
+      reset_link();
+      return;
+    }
     // Companion 5.1.5 expires idle TCP clients after five seconds.
     if (now - last_ping >= 1500) {
       write("PING deck\n");

@@ -28,7 +28,11 @@ Stream Deck <-> USB worker <-> key snapshots -> ESPHome loop
   MQTT. Network state comes from ESPHome's network component.
 * `satellite.h` handles line parsing and the 5 × 3 registration. The
   client replies to PING and sends keepalives. A reconnect starts a
-  fresh registration. Incoming bitmaps are base64 RGB, 72 × 72 pixels.
+  fresh registration. If the device is still unregistered after six
+  seconds, the bridge closes the socket and retries after four seconds.
+  This covers rapid reboots where the previous session still owns the
+  device ID and the new socket receives keepalives without an acknowledgement.
+  Incoming bitmaps are base64 RGB, 72 × 72 pixels.
 * `render.cpp` draws labels or decodes RGB, rotates 180 degrees and
   encodes JPEG. A mutex protects 15 cached images of up to 16 KiB each
   in PSRAM. The worker snapshots one image for transmission. Dirty flags
