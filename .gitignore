@@ -1,0 +1,14 @@
+.claude/worktrees/
+.esphome/
+.venv/
+__pycache__/
+*.pyc
+.pio/
+build/
+*.bin
+*.elf
+*.log
+.env*
+secrets*.yaml
+!secrets.example.yaml
+*.local.yaml

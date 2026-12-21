@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+case "${1:-native}" in
+  native)
+    cc -std=c11 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/protocol.c -o "$tmp/protocol"
+    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/satellite.cpp -o "$tmp/satellite"
+    "$tmp/protocol"
+    "$tmp/satellite"
+    ;;
+  config|compile)
+    cp -R boards components packages deckz.yaml "$tmp/"
+    cd "$tmp"
+    python3 - <<'PY'
+import secrets
+with open("secrets.yaml", "x") as f:
+    for key in ("wifi_ssid", "wifi_password", "deckz_setup_password", "deckz_web_password", "deckz_ota_password"):
+        print(f'{key}: "{secrets.token_urlsafe(16)}"', file=f)
+PY
+    esphome "$1" deckz.yaml
+    ;;
+  *) echo "usage: tools/check [native|config|compile]" >&2; exit 2 ;;
+esac

@@ -1,0 +1,261 @@
+ota:
+  - platform: esphome
+    password: !secret deckz_ota_password
+web_server:
+  port: 80
+  version: 3
+  local: true
+  auth:
+    type: digest
+    username: admin
+    password: !secret deckz_web_password
+sensor:
+  - platform: template
+    name: USB attachments
+    lambda: return id(bridge).count();
+    update_interval: 5s
+  - platform: template
+    name: Images delivered
+    lambda: return id(bridge).images();
+    update_interval: 5s
+  - platform: uptime
+    name: Uptime
+  - platform: wifi_signal
+    name: WiFi signal
+external_components:
+  - source:
+      type: local
+      path: components
+deck_bridge:
+  id: bridge
+binary_sensor:
+  - platform: template
+    name: Companion linked
+    lambda: return id(bridge).satellite();
+  - platform: template
+    name: MQTT linked
+    lambda: return id(bridge).broker();
+  - platform: template
+    name: USB connected
+    lambda: return id(bridge).online();
+button:
+  - platform: template
+    name: Reset USB
+    on_press:
+      - lambda: id(bridge).reconnect();
+  - platform: restart
+    name: Restart bridge
+  - platform: template
+    name: Tap 01
+    on_press:
+      - lambda: id(bridge).tap(0);
+  - platform: template
+    name: Tap 02
+    on_press:
+      - lambda: id(bridge).tap(1);
+  - platform: template
+    name: Tap 03
+    on_press:
+      - lambda: id(bridge).tap(2);
+  - platform: template
+    name: Tap 04
+    on_press:
+      - lambda: id(bridge).tap(3);
+  - platform: template
+    name: Tap 05
+    on_press:
+      - lambda: id(bridge).tap(4);
+  - platform: template
+    name: Tap 06
+    on_press:
+      - lambda: id(bridge).tap(5);
+  - platform: template
+    name: Tap 07
+    on_press:
+      - lambda: id(bridge).tap(6);
+  - platform: template
+    name: Tap 08
+    on_press:
+      - lambda: id(bridge).tap(7);
+  - platform: template
+    name: Tap 09
+    on_press:
+      - lambda: id(bridge).tap(8);
+  - platform: template
+    name: Tap 10
+    on_press:
+      - lambda: id(bridge).tap(9);
+  - platform: template
+    name: Tap 11
+    on_press:
+      - lambda: id(bridge).tap(10);
+  - platform: template
+    name: Tap 12
+    on_press:
+      - lambda: id(bridge).tap(11);
+  - platform: template
+    name: Tap 13
+    on_press:
+      - lambda: id(bridge).tap(12);
+  - platform: template
+    name: Tap 14
+    on_press:
+      - lambda: id(bridge).tap(13);
+  - platform: template
+    name: Tap 15
+    on_press:
+      - lambda: id(bridge).tap(14);
+text:
+  - platform: template
+    name: Key 01
+    id: setting_0
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(0, x);
+  - platform: template
+    name: Key 02
+    id: setting_1
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(1, x);
+  - platform: template
+    name: Key 03
+    id: setting_2
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(2, x);
+  - platform: template
+    name: Key 04
+    id: setting_3
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(3, x);
+  - platform: template
+    name: Key 05
+    id: setting_4
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(4, x);
+  - platform: template
+    name: Key 06
+    id: setting_5
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(5, x);
+  - platform: template
+    name: Key 07
+    id: setting_6
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(6, x);
+  - platform: template
+    name: Key 08
+    id: setting_7
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(7, x);
+  - platform: template
+    name: Key 09
+    id: setting_8
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(8, x);
+  - platform: template
+    name: Key 10
+    id: setting_9
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(9, x);
+  - platform: template
+    name: Key 11
+    id: setting_10
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(10, x);
+  - platform: template
+    name: Key 12
+    id: setting_11
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(11, x);
+  - platform: template
+    name: Key 13
+    id: setting_12
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(12, x);
+  - platform: template
+    name: Key 14
+    id: setting_13
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(13, x);
+  - platform: template
+    name: Key 15
+    id: setting_14
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(14, x);
+  - platform: template
+    name: Companion host
+    id: setting_15
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(15, x);
+  - platform: template
+    name: MQTT host
+    id: setting_16
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(16, x);

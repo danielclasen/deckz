@@ -1,0 +1,16 @@
+esphome:
+  name: deckz
+  friendly_name: deckz
+  compile_process_limit: 6
+packages:
+  board: !include boards/s3-n16r8.yaml
+  bridge: !include packages/bridge.yaml
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+  ap:
+    ssid: deckz Setup
+    password: !secret deckz_setup_password
+    ap_timeout: 30s
+captive_portal:

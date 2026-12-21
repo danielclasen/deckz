@@ -1,0 +1,66 @@
+# Using deckz
+
+Open `http://deckz.local/` or the IP from your DHCP server. Log in as
+`admin` with the web password. If Wi-Fi fails for 30 seconds, join
+**deckz Setup** with the setup password and use the captive portal.
+
+## Standalone controls
+
+Leave **Companion host** empty. Keys run left to right, top to bottom,
+from **01** to **15**. An empty field draws the key number.
+
+| Set Key 01 to | Result |
+| --- | --- |
+| `LIGHTS` | Show a label and highlight it while pressed |
+| `LIGHTS\|http://controller.example/lights` | Also send a JSON POST on press |
+
+Use up to ten display characters. Letters render uppercase, digits and
+`- . +` are supported, and other characters render as spaces. The entire
+field including the optional URL is limited to 180 characters. The POST
+body for key 01 is `{"key":1,"pressed":true}`. Only plain HTTP is supported.
+No redirect following or guaranteed delivery. **Tap 01** simulates both
+edges and triggers the configured action.
+
+Set **MQTT host** to a broker hostname or IPv4 address. The client uses
+anonymous TCP on port 1883. With the broker connected, a key publishes
+`DOWN` and `UP` at QoS 1 to `deckz/key/1` through `deckz/key/15`.
+Publish up to ten bytes to `deckz/label/1` to override the first label.
+An empty payload clears the override. Overrides are in RAM and leave
+the webhook intact. Retained broker messages may reapply on reconnect.
+Separate brokers or topic changes are needed for independent decks.
+
+```sh
+mosquitto_sub -h broker.example -t 'deckz/key/+' -v
+mosquitto_pub -h broker.example -t deckz/label/1 -m LIVE
+```
+
+## Companion Satellite
+
+1. Enable the Satellite TCP service in Bitfocus Companion and allow
+   inbound TCP 16622 from the bridge. Companion runs on a separate host.
+2. Enter its hostname or IPv4 address in **Companion host** without a
+   scheme or port. Look for **Companion linked** and the 5 × 3 surface
+   in Companion's **Surfaces** view. The ID starts with `deckz-`.
+3. Configure the surface in Companion and change a button to confirm
+   image delivery. The prototype was tested with Companion 5.1.5.
+
+A configured host reserves all keys for Companion even during reconnects.
+Standalone actions stay disabled to avoid unintended triggers. Clear the
+host field to return to standalone mode. Key settings and hosts persist
+through restarts, while the image cache is volatile.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Dark Deck | Stop and check [VBUS and wiring](HARDWARE.md). |
+| USB connected stays off | Verify data cable, VID:PID and COM logs. Try **Reset USB** after checking power. |
+| Blank images | Watch **Images delivered** and **USB attachments**. Check Companion connectivity and page content. |
+| Companion disconnects | Check routing, the TCP listener and firewall. A running web UI alone does not establish Satellite connectivity. |
+| MQTT linked stays off | Check broker access and anonymous client policy. Leave MQTT disabled if your broker requires credentials. |
+
+**Trust boundary.** Web Digest authentication does not encrypt HTTP.
+The Satellite and MQTT connections also lack TLS. Restrict access to
+trusted devices, limit outbound webhook destinations, avoid credentials
+in URLs and never expose the bridge directly to the internet. Anyone
+with web access and the password can trigger actions and set destinations.

@@ -1,0 +1,6 @@
+deckz
+Copyright 2026 Daniel Clasen
+
+The USB endpoint workaround in components/deck_bridge/deck.h is based on
+DeckKit v1.5.0 by Joe Angell. See LICENSES/DeckKit-MIT.txt for the original
+copyright and permission notice.
