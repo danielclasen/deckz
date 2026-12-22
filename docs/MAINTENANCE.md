@@ -2,10 +2,10 @@
 
 ## Dependency updates
 
-[Renovate](../renovate.json) runs through the GitHub App. Give it access
-to the repository. Look for its Dependency Dashboard in Issues to verify
-access and review pending updates. Renovate opens PRs for review.
-Automatic merging is disabled.
+The [Renovate configuration](../renovate.json) uses the
+[Renovate GitHub App](https://github.com/apps/renovate). Grant the app
+access to the repository. Look for its Dependency Dashboard in Issues
+to verify access and review pending updates. Automatic merging is disabled.
 
 | Dependency | Pin and update source |
 | --- | --- |
@@ -64,9 +64,13 @@ version stays at the last release. Use the commit SHA to identify a
 specific development build.
 
 1. Review the proposed version, changes and hardware test evidence.
-   If a bot PR has no checks, select **Actions → CI → Run workflow** on
-   the PR branch. Verify the commit matches the PR head. Manual runs
-   and PR checks have read-only permissions and skip the release job.
+   GitHub asks for permission to test a PR created or updated with the
+   built-in token. Check the diff, then select **Approve workflows to run**
+   in the PR. This [starts CI](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+   and leaves the release pending. If no run appears, select
+   **Actions → CI → Run workflow** on the PR branch. Verify that CI passes
+   on the current PR commit. Both paths use read-only permissions and
+   skip the release job.
 2. Merge only when ready to publish. After the merged commit passes CI,
    the release job creates the Git tag and GitHub release. Check the
    release notes and source archives.
