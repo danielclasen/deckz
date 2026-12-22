@@ -7,8 +7,18 @@ case "${1:-native}" in
   native)
     cc -std=c11 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/protocol.c -o "$tmp/protocol"
     c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/satellite.cpp -o "$tmp/satellite"
+    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/advanced.cpp -o "$tmp/advanced"
+    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/codecs.cpp \
+        $(pkg-config --cflags --libs libwebp libpng) -o "$tmp/codecs"
     "$tmp/protocol"
     "$tmp/satellite"
+    "$tmp/advanced"
+    "$tmp/codecs"
+    ;;
+  preview)
+    test -d "${2:-}/satellite-protocol/lib" || { echo "Provide a pinned Companion checkout" >&2; exit 2; }
+    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/preview.cpp -o "$tmp/preview"
+    node tests/companion.mjs "$2" "$tmp/preview"
     ;;
   config|compile)
     target=${2:-deckz.yaml}
@@ -40,5 +50,5 @@ PY
         esphome compile "$target"
     fi
     ;;
-  *) echo "usage: tools/check [native|config|compile] [deckz.yaml|deckz-eth.yaml]" >&2; exit 2 ;;
+  *) echo "usage: tools/check native | preview CHECKOUT | {config|compile} [deckz.yaml|deckz-eth.yaml]" >&2; exit 2 ;;
 esac

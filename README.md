@@ -15,6 +15,14 @@ desk. No computer needs to sit beside the Deck.
 * **ESPHome** provides OTA updates, local web controls, networking and
   diagnostics. Cached images are redrawn after USB reconnects.
 
+Companion 5.1.5 supports brightness, lock dimming, WebP or PNG images,
+custom variables and the [surface settings](docs/USAGE.md#companion-controls).
+Repeated artwork can reuse a JPEG locally. The separate
+[bitmap ID preview](docs/USAGE.md#image-formats-and-caching) requires a
+compatible development server and is off by default.
+See the [on-device measurements](docs/PERFORMANCE.md) for network,
+render and USB results.
+
 ## Hardware first
 
 Both profiles target the 15-key Elgato Stream Deck MK.2 Scissor
@@ -54,6 +62,12 @@ for the protocol reference.
 Original deckz source is licensed under [Apache 2.0](LICENSE).
 See [NOTICE](NOTICE) and the [DeckKit MIT license](LICENSES/DeckKit-MIT.txt).
 Build dependencies retain their own licenses, including
-[ESPHome](https://github.com/esphome/esphome/blob/dev/LICENSE).
+[ESPHome](https://github.com/esphome/esphome/blob/dev/LICENSE),
+[libpng](https://github.com/pnggroup/libpng/blob/v1.6.59/LICENSE),
+[libwebp](https://github.com/webmproject/libwebp/blob/v1.6.0/COPYING)
+and its [patent grant](https://github.com/webmproject/libwebp/blob/v1.6.0/PATENTS).
+The [Satellite preview test](docs/BUILDING.md#satellite-preview-test)
+uses a separate checkout of [Companion](https://github.com/bitfocus/companion).
+
 This repository distributes source only. Review all dependency terms,
 including GPLv3 obligations for ESPHome C++, before distributing firmware.

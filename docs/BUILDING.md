@@ -2,7 +2,11 @@
 
 Use Python 3.12 and ESPHome 2026.12.2 for the tested build. The board
 profile selects ESP-IDF 5.5.6. Allow disk space and internet access for
-the first toolchain and component downloads.
+the first toolchain and component downloads. The build downloads the
+portable libwebp 1.6.0 decoder sources from the WebM Project release
+bucket and checks the archive against the SHA-256 in the component's
+CMake file. ESP-IDF resolves libpng, the JPEG encoder and WebSocket
+client through its component manager.
 
 ```sh
 git clone https://github.com/danielclasen/deckz.git
@@ -27,6 +31,11 @@ Build directories contain credentials. For independent deployments, use
 separate secret files or unique secret names in local copies of the package.
 
 ## Dual USB-C Wi-Fi
+
+The Wi-Fi entry uses `power_save_mode: none` to reduce delays on
+small updates. This can increase power consumption. Check your power
+budget and wiring first. To use the ESPHome light power saving setting
+instead, set `power_save_mode: light` under `wifi:`.
 
 Read [Hardware](HARDWARE.md). Disconnect the Deck, connect a USB data cable
 to **COM** and identify its serial port. Substitute that port below.
@@ -107,7 +116,8 @@ preserving relative locations.
 * Your entry file and `packages/bridge.yaml`
 * `boards/s3-n16r8.yaml` for both profiles
 * `boards/waveshare-s3-eth.yaml` for Ethernet
-* `components/deck_bridge/` including `__init__.py`
+* The entire `components/deck_bridge/` directory, including
+  `__init__.py`, `deckz_webp/CMakeLists.txt` and `deckz_webp/psram.h`
 
 Merge the required keys for the selected entry into the existing secrets file.
 Reuse existing Wi-Fi entries when they match. Never overwrite unrelated
@@ -136,11 +146,34 @@ tools/check config deckz-eth.yaml
 tools/check compile deckz-eth.yaml
 ```
 
-Native tests use a C11 and C++17 compiler. The other checks need ESPHome
+Native tests use a C11 and C++17 compiler, pkg-config, libpng and libwebp
+development headers. On Debian or Ubuntu, install them with
+`sudo apt-get install build-essential pkg-config libpng-dev libwebp-dev`.
+The config and compile checks need ESPHome
 on PATH and generate disposable credentials in a temporary directory.
 The config checks verify the expanded network selection, USB settings,
 key count and W5500 wiring. They never flash a device. CI builds both
 profiles and publishes no binaries.
+
+## Satellite preview test
+
+Use Node.js 24 and a separate read-only checkout of Companion. The
+test checks the SHA-256 of four upstream TypeScript files before
+loading them. It runs Companion's actual protocol codec, cache, image
+ID calculation and bitmap selection against the C++ protocol peer.
+It substitutes synthetic image data and uses standard input and output.
+It needs no running server. The native codec tests cover pixel fidelity.
+
+```sh
+git clone --filter=blob:none --no-checkout https://github.com/bitfocus/companion.git ../companion-test
+git -C ../companion-test checkout --detach edc65458102452972d115ace64924c969678d95f
+tools/check preview ../companion-test
+```
+
+CI checks out the same revision. When updating it, review the
+[feature table](https://github.com/bitfocus/companion/blob/edc65458102452972d115ace64924c969678d95f/satellite-protocol/assets/satellite-api-features.json)
+and wire format before refreshing test hashes. Keep upstream source out
+of the firmware and repository.
 
 ## Hardware smoke test
 
@@ -159,3 +192,12 @@ Check masked feedback, then finish the PIN on the physical Deck. Verify
 the original page returns without a button action on release. Reconnect
 while locked and confirm the keypad returns. Keep test digits out of
 screenshots, logs and fixtures.
+
+Check 0%, midrange and restored brightness, including across a USB
+reset. With no Deck attached, verify both default removal and the
+virtual surface option. Disconnect the server and check the offline
+tile. Use a test surface with no real actions to compare the
+[image formats](USAGE.md#image-formats-and-caching) and confirm that
+the preview stays inactive on Companion 5.1.5. On a compatible
+development listener, return to a previous page and verify ID hits,
+eviction under load, reconnect recovery and lock-screen precedence.

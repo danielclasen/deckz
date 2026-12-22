@@ -3,6 +3,7 @@
 #include "esp_system.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "usb/usb_host.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -17,6 +18,25 @@ std::atomic<bool> connected{}, reset_needed{};
 std::atomic<unsigned> attachments{}, rendered{};
 static const char* TAG = "deck.usb";
 static usb_host_client_handle_t client;
+static usb_transfer_t* control;
+static std::atomic<int> desired_level{-1};
+std::atomic<int> applied_level{-1};
+std::atomic<unsigned> brightness_errors{}, snapshot_drops{};
+static int submitted_level;
+static bool adjusting;
+static TickType_t retry_level;
+
+void set_brightness(int percent) {
+  if (percent >= 0 && percent <= 100) desired_level = percent;
+}
+static void brightness_done(usb_transfer_t* t) {
+  adjusting = false;
+  if (t->status == USB_TRANSFER_STATUS_COMPLETED) applied_level = submitted_level;
+  else {
+    ++brightness_errors;
+    retry_level = xTaskGetTickCount() + pdMS_TO_TICKS(2000);
+  }
+}
 static usb_device_handle_t dev;
 static usb_transfer_t *rx, *tx;
 static QueueHandle_t events;
@@ -31,7 +51,7 @@ static bool gone, failed, receiving, sending;
 static TickType_t last_send;
 
 void request_reset() { reset_needed = true; }
-bool read_event(uint16_t& mask) { return events && xQueueReceive(events, &mask, 0) == pdTRUE; }
+bool read_event(Snapshot& snapshot) { return events && xQueueReceive(events, &snapshot, 0) == pdTRUE; }
 bool store_image(unsigned key, const uint8_t* data, size_t n) {
   if (!cache || key >= KEYS || !n || n > MAX_JPG) return false;
   xSemaphoreTake(lock, portMAX_DELAY);
@@ -46,11 +66,14 @@ bool store_image(unsigned key, const uint8_t* data, size_t n) {
 static void emit(uint16_t mask) {
   if (keys == mask) return;
   keys = mask;
-  if (!xQueueSend(events, &keys, 0)) {
+  Snapshot snapshot{input_epoch.load(), static_cast<uint32_t>(esp_timer_get_time()), mask};
+  if (!xQueueSend(events, &snapshot, 0)) {
+    ++snapshot_drops;
     xQueueReset(events);
-    xQueueSend(events, &keys, 0);
+    xQueueSend(events, &snapshot, 0);
     ESP_LOGW(TAG, "Key queue overflow, resynchronized");
   }
+  wake_network();
   // A raw key mask would also disclose physical PIN entry in ESPHome logs.
 }
 static void notify(const usb_host_client_event_msg_t* e, void*) {
@@ -78,10 +101,21 @@ static void sent(usb_transfer_t* t) {
   if (++page * PAYLOAD >= length) {
     length = 0;
     ++rendered;
-    ESP_LOGI(TAG, "Key %d image complete (%u pages)", target + 1, page);
+    stats.mark_page(esp_timer_get_time(), stats.page_usb_us);
   }
 }
 static void service() {
+  const int percent = desired_level.load();
+  if (!adjusting && percent >= 0 && percent != applied_level &&
+      (int32_t)(xTaskGetTickCount() - retry_level) >= 0) {
+    submitted_level = percent;
+    control->num_bytes = brightness_report(control->data_buffer, percent);
+    adjusting = usb_host_transfer_submit_control(client, control) == ESP_OK;
+    if (!adjusting) {
+      ++brightness_errors;
+      retry_level = xTaskGetTickCount() + pdMS_TO_TICKS(2000);
+    }
+  }
   if (!receiving) {
     receiving = usb_host_transfer_submit(rx) == ESP_OK;
     if (!receiving) {
@@ -127,6 +161,11 @@ static void attach(uint8_t addr) {
     return;
   }
   rx->device_handle = tx->device_handle = dev;
+  control->device_handle = dev;
+  control->bEndpointAddress = 0;
+  control->callback = brightness_done;
+  applied_level = -1;
+  retry_level = xTaskGetTickCount();
   rx->bEndpointAddress = 0x81;
   rx->num_bytes = input;
   rx->callback = received;
@@ -143,20 +182,22 @@ static void attach(uint8_t addr) {
 }
 static void detach() {
   connected = false;
+  applied_level = -1;
   emit(0);
   failed = true;
   for (int ep : {0x81, 2}) {
     usb_host_endpoint_halt(dev, ep);
     usb_host_endpoint_flush(dev, ep);
   }
-  for (int n = 0; n < 40 && (receiving || sending); n++)
+  for (int n = 0; n < 40 && (receiving || sending || adjusting); n++)
     usb_host_client_handle_events(client, pdMS_TO_TICKS(25));
-  if (receiving || sending || usb_host_interface_release(client, dev, 0) != ESP_OK ||
+  if (receiving || sending || adjusting || usb_host_interface_release(client, dev, 0) != ESP_OK ||
       usb_host_device_close(client, dev) != ESP_OK) {
     ESP_LOGE(TAG, "USB teardown failed, restarting");
     esp_restart();
   }
   dev = nullptr;
+  applied_level = -1;
   length = 0;
   failed = gone = false;
   ESP_LOGI(TAG, "Released USB interface");
@@ -177,6 +218,7 @@ static void worker(void*) {
   ESP_ERROR_CHECK(usb_host_client_register(&c, &client));
   ESP_ERROR_CHECK(usb_host_transfer_alloc(512, 0, &rx));
   ESP_ERROR_CHECK(usb_host_transfer_alloc(REPORT, 0, &tx));
+  ESP_ERROR_CHECK(usb_host_transfer_alloc(40, 0, &control));
   ESP_ERROR_CHECK(
       xTaskCreate(daemon_task, "deck_host", 4096, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
   ESP_LOGI(TAG, "USB ready");
@@ -200,7 +242,7 @@ static void worker(void*) {
   }
 }
 void start_usb() {
-  events = xQueueCreate(32, sizeof(uint16_t));
+  events = xQueueCreate(32, sizeof(Snapshot));
   lock = xSemaphoreCreateMutex();
   cache = (uint8_t*)heap_caps_malloc((KEYS + 1) * MAX_JPG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!cache || !events || !lock) {

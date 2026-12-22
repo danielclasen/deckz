@@ -20,6 +20,135 @@ sensor:
     update_interval: 5s
   - platform: uptime
     name: Uptime
+  - platform: template
+    name: Applied brightness
+    entity_category: diagnostic
+    unit_of_measurement: "%"
+    lambda: return id(bridge).brightness();
+    update_interval: 5s
+  - platform: template
+    name: Brightness errors
+    entity_category: diagnostic
+    lambda: return id(bridge).level_errors();
+    update_interval: 5s
+  - platform: template
+    name: Input drops
+    entity_category: diagnostic
+    lambda: return id(bridge).drops();
+    update_interval: 5s
+  - platform: template
+    name: Max input queue delay
+    entity_category: diagnostic
+    unit_of_measurement: "µs"
+    lambda: return id(bridge).diagnostics().key_wait_us.load();
+    update_interval: 5s
+  - platform: template
+    name: Page render time
+    entity_category: diagnostic
+    unit_of_measurement: "ms"
+    accuracy_decimals: 1
+    lambda: return id(bridge).diagnostics().page_render_us.load() / 1000.0f;
+    update_interval: 5s
+  - platform: template
+    name: Page USB time
+    entity_category: diagnostic
+    unit_of_measurement: "ms"
+    accuracy_decimals: 1
+    lambda: return id(bridge).diagnostics().page_usb_us.load() / 1000.0f;
+    update_interval: 5s
+  - platform: template
+    name: Satellite received
+    entity_category: diagnostic
+    unit_of_measurement: "B"
+    lambda: return id(bridge).diagnostics().bytes.load();
+    update_interval: 5s
+  - platform: template
+    name: JPEG encodes
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().decoded.load();
+    update_interval: 5s
+  - platform: template
+    name: Last encode time
+    entity_category: diagnostic
+    unit_of_measurement: "µs"
+    lambda: return id(bridge).diagnostics().encode_us.load();
+    update_interval: 5s
+  - platform: template
+    name: Total encode time
+    entity_category: diagnostic
+    unit_of_measurement: "µs"
+    lambda: return id(bridge).diagnostics().encode_total_us.load();
+    update_interval: 5s
+  - platform: template
+    name: Local image reuse
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().reuse.load();
+    update_interval: 5s
+  - platform: template
+    name: Superseded images
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().replaced.load();
+    update_interval: 5s
+  - platform: template
+    name: Bitmap ID hits
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().hits.load();
+    update_interval: 5s
+  - platform: template
+    name: Bitmap ID evictions
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().evictions.load();
+    update_interval: 5s
+  - platform: template
+    name: Bitmap ID misses
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().misses.load();
+    update_interval: 5s
+  - platform: template
+    name: Image errors
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().errors.load();
+    update_interval: 5s
+  - platform: template
+    name: Satellite reconnects
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().reconnects.load();
+    update_interval: 5s
+  - platform: template
+    name: Minimum internal heap
+    entity_category: diagnostic
+    unit_of_measurement: "B"
+    lambda: return id(bridge).diagnostics().free_internal.load();
+    update_interval: 5s
+  - platform: template
+    name: Minimum PSRAM
+    entity_category: diagnostic
+    unit_of_measurement: "B"
+    lambda: return id(bridge).diagnostics().free_external.load();
+    update_interval: 5s
+  - platform: template
+    name: Minimum network stack
+    entity_category: diagnostic
+    unit_of_measurement: "B"
+    lambda: return id(bridge).diagnostics().net_stack.load();
+    update_interval: 5s
+  - platform: template
+    name: Minimum render stack
+    entity_category: diagnostic
+    unit_of_measurement: "B"
+    lambda: return id(bridge).diagnostics().render_stack.load();
+    update_interval: 5s
+text_sensor:
+  - platform: template
+    name: Satellite API
+    entity_category: diagnostic
+    lambda: return id(bridge).session();
+    update_interval: 5s
+  - platform: template
+    name: Negotiated bitmap format
+    entity_category: diagnostic
+    lambda: return id(bridge).image_format();
+    update_interval: 5s
 external_components:
   - source:
       type: local
@@ -36,7 +165,52 @@ binary_sensor:
   - platform: template
     name: USB connected
     lambda: return id(bridge).online();
+  - platform: template
+    name: Bitmap cache active
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().preview.load();
+  - platform: template
+    name: Companion locked
+    entity_category: diagnostic
+    lambda: return id(bridge).diagnostics().lock.load();
+select:
+  - platform: template
+    name: Satellite bitmap format
+    entity_category: config
+    options: ["Auto", "RGB", "PNG", "WebP"]
+    initial_option: "Auto"
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(bridge).configure(17, std::string(x));
+switch:
+  - platform: template
+    name: Satellite bitmap cache preview
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(bridge).configure(18, "1");
+    on_turn_off:
+      - lambda: id(bridge).configure(18, "0");
+  - platform: template
+    name: Keep surface without USB
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(bridge).configure(19, "1");
+    on_turn_off:
+      - lambda: id(bridge).configure(19, "0");
 button:
+  - platform: template
+    name: Previous Companion page
+    on_press:
+      - lambda: id(bridge).navigate(false);
+  - platform: template
+    name: Next Companion page
+    on_press:
+      - lambda: id(bridge).navigate(true);
   - platform: template
     name: Reset USB
     on_press:
@@ -257,3 +431,13 @@ text:
     max_length: 180
     on_value:
       - lambda: id(bridge).configure(16, x);
+  - platform: template
+    name: Firmware notice URL
+    id: setting_20
+    mode: text
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    max_length: 180
+    on_value:
+      - lambda: id(bridge).configure(20, x);

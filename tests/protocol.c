@@ -3,6 +3,13 @@
 #include "deck.h"
 
 int main(void) {
+  uint8_t feature[40];
+  for (int level = 0; level <= 100; ++level) {
+    assert(brightness_report(feature, level) == 40);
+    uint8_t expected[40] = {0x21, 9, 3, 3, 0, 0, 32, 0, 3, 8, (uint8_t)level};
+    assert(!memcmp(expected, feature, sizeof expected));
+  }
+  assert(!brightness_report(feature, 101));
   uint8_t input[512] = {1, 0, 15, 0};
   for (int mask = 0; mask < (1 << KEYS); ++mask) {
     for (int i = 0; i < KEYS; ++i) input[i + 4] = (mask >> i) & 1;

@@ -33,11 +33,14 @@ static void check_keypad() {
   Protocol p("pad");
   int draws = 0;
   auto receive = [&](std::string_view s) {
-    return p.line(s, [](const std::string&) { return true; }, [&](int, std::string_view) { ++draws; });
+    return p.line(s, [](const std::string&) { return true; },
+                  [&](int, std::string_view, std::string_view, bool) { ++draws; return true; },
+                  [](auto, auto) { return true; });
   };
   constexpr auto lock = "LOCKED-STATE DEVICEID=\"pad\" LOCKED=1 CHARACTER_COUNT=0 ROTATION=0 \r";
   assert(receive(lock) && !p.pad.locked);
   assert(receive("BEGIN ApiVersion=\"1.10.1\""));
+  assert(!p.requested && receive("CAPS SUBSCRIPTIONS=0"));
   assert(receive(lock) && p.pad.locked);
   assert(p.input(1, true, true).empty());  // before registration
   assert(receive("ADD-DEVICE OK DEVICEID=\"pad\" "));
@@ -116,10 +119,11 @@ int main() {
           response = msg;
           return true;
         },
-        [&](int i, std::string_view b) {
+        [&](int i, std::string_view b, std::string_view, bool paint) {
           target = i;
           assert(b.empty() || b.size() == 20736);
-        });
+          return paint;
+        }, [](auto, auto) { return true; });
   };
   assert(parse("KEY-STATE DEVICEID=test KEY=1") && target == -2);
   assert(!parse("ADD-DEVICE OK DEVICEID=test") && !p.registered);
@@ -146,7 +150,7 @@ int main() {
   for (auto k : {"-1", "1a", "001", "x", ""})
     assert(parse(std::string("KEY-STATE DEVICEID=test KEY=") + k) && target == 14);
   assert(parse("KEYS-CLEAR DEVICEID=test") && target == -1);
-  assert(!parse(std::string(25000, 'x')));
+  assert(!parse(std::string(MAX_LINE + 200, 'x')));
   assert(press("test", 0, true) == "KEY-PRESS DEVICEID=test KEY=0 PRESSED=1\n");
   assert(press("test", 14, false) == "KEY-PRESS DEVICEID=test KEY=14 PRESSED=0\n");
   assert(parse(std::string(MAX_LINE, 'x')));

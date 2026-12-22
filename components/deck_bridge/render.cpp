@@ -1,9 +1,9 @@
 #include "render.h"
 #include "pinpad.h"
+#include "codecs.h"
 #include "deck_bridge.h"
 #include "esp_jpeg_enc.h"
 #include "esp_heap_caps.h"
-#include "mbedtls/base64.h"
 #include "esp_log.h"
 #include <algorithm>
 namespace esphome::deck_bridge {
@@ -11,32 +11,55 @@ using namespace deckwire;
 bool Canvas::init() {
   rgb = (uint8_t*)heap_caps_aligned_alloc(16, RAW, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   jpg = (uint8_t*)heap_caps_aligned_alloc(16, 16384, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return rgb && jpg;
-}
-bool Canvas::save(int key) {
-  rotate(rgb);
+  packed = (uint8_t*)heap_caps_malloc(MAX_BITMAP * 3 / 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!rgb || !jpg || !packed) return false;
   jpeg_enc_config_t cfg = DEFAULT_JPEG_ENC_CONFIG();
   cfg.width = 72;
   cfg.height = 72;
   cfg.src_type = JPEG_PIXEL_FORMAT_RGB888;
   cfg.subsampling = JPEG_SUBSAMPLE_420;
   cfg.quality = 87;
-  jpeg_enc_handle_t enc = nullptr;
-  if (jpeg_enc_open(&cfg, &enc) != JPEG_ERR_OK) return false;
-  int n = 0;
-  auto err = jpeg_enc_process(enc, rgb, RAW, jpg, 16384, &n);
-  jpeg_enc_close(enc);
-  return err == JPEG_ERR_OK && n > 0 && store_image(key, jpg, n);
+  return jpeg_enc_open(&cfg, &encoder) == JPEG_ERR_OK;
 }
-bool Canvas::bitmap(int key, std::string_view encoded) {
+size_t Canvas::encode() {
+  rotate(rgb);
+  int n = 0;
+  auto err = jpeg_enc_process(encoder, rgb, RAW, jpg, MAX_JPEG, &n);
+  return err == JPEG_ERR_OK && n > 0 && n <= (int)MAX_JPEG ? n : 0;
+}
+bool Canvas::save(int key) {
+  size_t n = encode();
+  return n && store_image(key, jpg, n);
+}
+size_t Canvas::encode_bitmap(std::string_view encoded) {
   if (encoded.empty())
     memset(rgb, 0, RAW);
   else {
-    size_t n = 0;
-    if (mbedtls_base64_decode(rgb, RAW, &n, (const uint8_t*)encoded.data(), encoded.size()) || n != RAW)
-      return false;
+    Format type = Format::RGB;
+    if (encoded.substr(0, 22) == "data:image/png;base64,") {
+      type = Format::PNG;
+      encoded.remove_prefix(22);
+    } else if (encoded.substr(0, 23) == "data:image/webp;base64,") {
+      type = Format::WEBP;
+      encoded.remove_prefix(23);
+    }
+    auto* out = type == Format::RGB ? rgb : packed;
+    size_t limit = type == Format::RGB ? RAW : MAX_BITMAP * 3 / 4;
+    size_t n = unpack_image(encoded, out, limit);
+    if (!n) return 0;
+    if (type == Format::RGB ? n != RAW : !decode_compressed(type, packed, n, rgb)) return 0;
   }
-  return save(key);
+  return encode();
+}
+bool Canvas::bitmap(int key, std::string_view encoded) {
+  size_t n = encode_bitmap(encoded);
+  return n && store_image(key, jpg, n);
+}
+void Canvas::offline() {
+  // Overwrite every cached button so a USB reattach can't replay stale controls.
+  auto n = encode_bitmap({});
+  if (n) for (int i = 0; i < 15; ++i) store_image(i, jpg, n);
+  tile(7, "OFFLINE", false);
 }
 void Canvas::pin_key(int key, const PinPad& pad) {
   draw_pin_key(rgb, pad, key);

@@ -5,6 +5,16 @@
 
 enum { KEYS = 15, REPORT = 1024, PAYLOAD = REPORT - 8 };
 
+// Gen 2 HID SET_REPORT (Feature, report 3, 32 bytes) on interface zero.
+static inline int brightness_report(uint8_t* dst, unsigned percent) {
+  if (percent > 100) return 0;
+  const uint8_t setup[] = {0x21, 0x09, 0x03, 0x03, 0, 0, 32, 0, 0x03, 0x08};
+  memset(dst, 0, 40);
+  memcpy(dst, setup, sizeof setup);
+  dst[10] = (uint8_t)percent;
+  return 40;
+}
+
 // MK.2 Scissor button snapshot. Ignore other HID reports.
 static inline int decode_keys(const uint8_t* buf, size_t n) {
   if (n < 4 + KEYS || buf[0] != 1 || buf[1] != 0 || (buf[2] != KEYS && buf[2] != 0) || buf[3] != 0) return -1;

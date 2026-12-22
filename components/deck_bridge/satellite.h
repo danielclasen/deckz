@@ -1,4 +1,6 @@
 #pragma once
+#include "capabilities.h"
+#include "frames.h"
 #include <string>
 #include <string_view>
 #include <cstdint>
@@ -9,13 +11,18 @@
 namespace deckwire {
 constexpr unsigned PIXELS = 72 * 72;
 constexpr unsigned RAW = PIXELS * 3;
-constexpr unsigned MAX_LINE = 24576;
+constexpr unsigned MAX_LINE = MAX_BITMAP + 1024;
 
 // Legacy 5x3 grid as supported by Companion's Satellite TCP service.
-inline std::string hello(const std::string& id) {
-  return "ADD-DEVICE DEVICEID=" + id +
+inline std::string hello(const std::string& id, Format format = Format::RGB, bool modern = false) {
+  std::string message = "ADD-DEVICE DEVICEID=" + id +
          " PRODUCT_NAME=\"Stream Deck MK.2 Scissor\" KEYS_TOTAL=15 KEYS_PER_ROW=5 BITMAPS=72 "
-         "BITMAP_FORMAT=rgb BRIGHTNESS=0 PINCODE_LOCK=FULL\n";
+         "BRIGHTNESS=1 PINCODE_LOCK=FULL BITMAP_FORMAT=" + format_name(format);
+  if (modern) {
+    message += " CONFIG_FIELDS=" + settings_fields() + " VARIABLES=" + variables();
+    message += " CAN_CHANGE_PAGE=\"Allow navigation from ESPHome\"";
+  }
+  return message + "\n";
 }
 inline std::string press(const std::string& id, int index, bool down) {
   return "KEY-PRESS DEVICEID=" + id + " KEY=" + std::to_string(index) + " PRESSED=" + (down ? "1\n" : "0\n");
@@ -101,13 +108,23 @@ struct PinPad {
 struct Protocol {
   std::string id;
   bool registered = false, requested = false;
+  bool modern = false, preview = false, negotiating = false, cache_pending = false, cached = false;
+  Format preference = Format::AUTO, format = Format::RGB;
+  std::string version;
   PinPad pad;
   uint16_t normal_down = 0;
   explicit Protocol(std::string name) : id(std::move(name)) {}
   void reset() {
     registered = requested = false;
+    modern = negotiating = cache_pending = cached = false;
+    version.clear();
+    format = Format::RGB;
     pad = {};
     normal_down = 0;
+  }
+  std::string navigate(bool forward) const {
+    if (!registered || !modern || pad.locked) return {};
+    return "CHANGE-PAGE DEVICEID=" + id + " DIRECTION=" + (forward ? "1\n" : "0\n");
   }
 
   std::string input(int index, bool down, bool physical) {
@@ -131,35 +148,74 @@ struct Protocol {
     return !registered && now - opened >= 6000;
   }
 
-  template <class Send, class Bitmap>
-  bool line(std::string_view s, Send send, Bitmap bitmap) {
+  template <class Send, class Bitmap, class Control>
+  bool line(std::string_view s, Send send, Bitmap bitmap, Control control) {
     if (s.size() > MAX_LINE) return false;
     if (!s.empty() && s.back() == '\r') s.remove_suffix(1);
     auto cmd = s.substr(0, s.find(' '));
-    if (cmd == "PING") return send("PONG" + std::string(s.substr(4)) + "\n");
-    if (cmd == "BEGIN" && !requested) {
+    if (cmd == "PING") return s.size() <= 512 && send("PONG" + std::string(s.substr(4)) + "\n");
+    if (cmd == "BEGIN" && !requested && !negotiating) {
+      version = field(s, "ApiVersion").substr(0, 32);
+      modern = supports_minor(version, 10);
+      if (modern) {
+        negotiating = true;
+        return true;
+      }
       requested = true;
       return send(hello(id));
     }
+    if (cmd == "CAPS" && negotiating) {
+      negotiating = false;
+      if (supports_minor(version, 12)) format = choose_format(field(s, "BITMAP_FORMATS"), preference);
+      if (preview && supports_minor(version, 16) && field(s, "BITMAP_CACHE") == "1") {
+        cache_pending = true;
+        if (!send("BITMAP-CACHE BYTES=" + std::to_string(CACHE_BUDGET) + "\n")) return false;
+      }
+      requested = true;
+      return send(hello(id, format, true));
+    }
+    // Cache operations belong to the socket, not to an individual device.
+    if (cmd == "BITMAP-CACHE" && cache_pending) {
+      cache_pending = false;
+      cached = s.substr(0, 15) == "BITMAP-CACHE OK" &&
+               decimal(field(s, "BYTES"), CACHE_BUDGET) == static_cast<int>(CACHE_BUDGET);
+      if (!cached && s.substr(0, 18) != "BITMAP-CACHE ERROR") {
+        preview = false;
+        return false;
+      }
+      return true;
+    }
+    if (cmd == "BITMAP-EVICT" && cached) return control(cmd, s);
     if (field(s, "DEVICEID") != id) return true;
     if (cmd == "ADD-DEVICE") {
-      registered = requested && s.substr(0, 13) == "ADD-DEVICE OK";
+      registered = requested && s.substr(0, 14) == "ADD-DEVICE OK ";
       return registered;
     }
     if (!requested) return true;
     // The first drawing can be queued before ADD-DEVICE OK. Late page
     // bitmaps and clears must never overwrite a local PIN keypad.
     if (cmd == "LOCKED-STATE") {
+      bool was_locked = pad.locked;
       if (!pad.update(s)) return false;
-      normal_down = 0;
+      if (was_locked != pad.locked) normal_down = 0;
       return true;
     }
-    if (pad.locked) return true;
-    if (cmd == "KEYS-CLEAR") bitmap(-1, {});
+    if (cmd == "BRIGHTNESS" || cmd == "VARIABLE-VALUE" || cmd == "DEVICE-CONFIG")
+      return control(cmd, s);
+    if (cmd == "KEYS-CLEAR" && !pad.locked) return bitmap(-1, {}, {}, true);
     if (cmd == "KEY-STATE") {
       int k = key(s);
       auto data = field(s, "BITMAP");
-      if (k >= 0 && (data.empty() || data.size() == RAW * 4 / 3)) bitmap(k, data);
+      auto tag = field(s, "BITMAP_ID");
+      if (k < 0 || (pad.locked && tag.empty())) return true;
+      if (!tag.empty() && (!cached || !Frames::valid_id(tag))) return false;
+      if (data.size() > MAX_BITMAP) return false;
+      if (!data.empty() && data.size() != RAW * 4 / 3 &&
+          data.substr(0, 22) != "data:image/png;base64," &&
+          data.substr(0, 23) != "data:image/webp;base64,") return tag.empty();
+      if (!bitmap(k, data, tag, !pad.locked)) return false;
+      if (!tag.empty() && !data.empty())
+        return send("BITMAP-COST BITMAP_ID=" + std::string(tag) + " BYTES=" + std::to_string(sizeof(Frame)) + "\n");
     }
     return true;
   }

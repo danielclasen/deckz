@@ -1,44 +1,57 @@
 #include "deck_bridge.h"
-#include "render.h"
+#include "pipeline.h"
+#include "framing.h"
+#include "transport.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "mbedtls/base64.h"
+#include <ArduinoJson.h>
 #include "esphome/components/network/util.h"
 #include "esp_http_client.h"
 #include "mqtt_client.h"
 #include "esp_mac.h"
 #include "esp_log.h"
-#include "lwip/sockets.h"
-#include "lwip/netdb.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include <fcntl.h>
-#include <unistd.h>
 #include <algorithm>
 #include <mutex>
 #include <array>
 namespace esphome::deck_bridge {
+Diagnostics stats;
+std::atomic<unsigned> input_epoch{};
+static std::atomic<TaskHandle_t> network_task{};
+void wake_network() {
+  if (auto task = network_task.load()) xTaskNotifyGive(task);
+}
 namespace {
 constexpr int N = 15;
-constexpr int SAT = N, MQTT = N + 1;
+constexpr int SAT = N, MQTT = N + 1, FORMAT = N + 2, PREVIEW = N + 3, VIRTUAL = N + 4,
+              NOTICE = N + 5, SLOTS = N + 6;
 static const char* TAG = "deck.net";
 // Events queued on one screen must not turn into actions on the next.
-std::atomic<unsigned> input_epoch{};
 struct Event {
   unsigned epoch;
+  uint32_t queued;
   uint8_t key;
   bool down, physical;
 };
 QueueHandle_t keys_out, posts, labels;
 std::atomic<bool> net{}, satellite_ok{}, mqtt_ok{};
 std::mutex cfg_lock;
-std::array<std::string, N + 2> settings;
-std::atomic<unsigned> updates{(1u << (N + 2)) - 1};
+std::array<std::string, SLOTS> settings;
+std::atomic<unsigned> updates{(1u << SLOTS) - 1};
 std::string value(int i) {
   std::lock_guard<std::mutex> g(cfg_lock);
   return settings[i];
 }
 void enqueue(int key, bool down, bool physical) {
-  Event e{input_epoch.load(), (uint8_t)key, down, physical};
-  if (keys_out && !xQueueSend(keys_out, &e, 0)) ESP_LOGW(TAG, "Event queue full");
+  Event e{input_epoch.load(), static_cast<uint32_t>(esp_timer_get_time()), (uint8_t)key, down, physical};
+  if (keys_out && !xQueueSend(keys_out, &e, 0)) {
+    ++stats.dropped;
+    ESP_LOGW(TAG, "Event queue full");
+  }
+  wake_network();
 }
 struct Post {
   char url[256];
@@ -89,131 +102,238 @@ void mqtt_event(void*, esp_event_base_t, int32_t id, void* ptr) {
       }
   }
 }
-int dial(const std::string& host) {
-  addrinfo hint{}, *list = nullptr;
-  hint.ai_family = AF_INET;
-  hint.ai_socktype = SOCK_STREAM;
-  if (getaddrinfo(host.c_str(), "16622", &hint, &list) != 0) return -1;
-  int sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (sock >= 0) {
-    timeval timeout = {1, 0};
-    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-    if (connect(sock, list->ai_addr, list->ai_addrlen) < 0) {
-      close(sock);
-      sock = -1;
-    }
-  }
-  freeaddrinfo(list);
-  return sock;
-}
 struct Runtime {
   Canvas canvas;
+  Pipeline pipeline;
+  Transport link;
+  deckwire::Lines lines;
+  deckwire::PageClear clear;
   deckwire::Protocol proto;
+  deckwire::Preferences preferences;
+  deckwire::Presence presence;
+  deckwire::Endpoint endpoint;
   std::array<std::string, N> override_label;
-  std::string host, broker, line;
+  std::string host, broker;
   esp_mqtt_client_handle_t mqtt = nullptr;
-  int sock = -1;
-  uint32_t opened = 0, last_rx = 0, last_ping = 0, retry = 0;
-  uint16_t held = 0;
-  bool broken = false;
+  uint32_t opened = 0, last_rx = 0, last_ping = 0, retry = 0, last_stats = 0, last_sample = 0;
+  uint16_t held = 0, physical_mask = 0;
+  bool valid_host = false, keep_online = false, broken = false, was_attached = false;
+  bool showing_offline = false, ever_registered = false;
   explicit Runtime(std::string id) : proto(id) {}
+
   void tile(int i) {
     canvas.tile(i, override_label[i].empty() ? value(i) : override_label[i], held & (1u << i));
   }
-  void reset_link() {
-    if (sock >= 0) close(sock);
-    sock = -1;
-    line.clear();
+  void offline() {
+    if (!showing_offline && !host.empty()) {
+      canvas.offline();
+      showing_offline = true;
+    }
+  }
+  void reset_link(bool intentional = false) {
+    if (intentional && proto.registered && link.ready())
+      link.write("REMOVE-DEVICE DEVICEID=" + proto.id + "\n");
+    link.close();
+    lines.used = 0;
     broken = false;
-    satellite_ok = false;
-    if (proto.pad.locked)
-      for (int i = 0; i < N; i++) canvas.bitmap(i, {});
+    satellite_ok = stats.preview = stats.lock = false;
+    stats.version = stats.format = 0;
+    stats.clear_at = 0;
+    clear = {};
+    pipeline.cancel(true);
     proto.reset();
+    preferences = {};
+    held = 0;
     ++input_epoch;
-    retry = millis() + 4000;
+    retry = millis() + (intentional ? 0 : 4000);
+    offline();
   }
   bool write(const std::string& s) {
+    if (broken || !link.write(s)) broken = true;
+    return !broken;
+  }
+
+  void advertise_update() {
+    if (!proto.registered || !proto.modern) return;
+    auto url = value(NOTICE);
+    if (deckwire::notice_url(url))
+      write("FIRMWARE-UPDATE-INFO DEVICEID=" + proto.id + " UPDATE_URL=\"" + url + "\"\n");
+    else ESP_LOGW(TAG, "Invalid firmware notice URL");
+  }
+  void diagnostics() {
+    last_stats = millis();
+    was_attached = connected.load();
+    if (!proto.modern) return;
+    auto publish = [&](const char* name, const std::string& s) {
+      write(deckwire::variable(proto.id, name, s));
+    };
+    publish("usb", was_attached ? "1" : "0");
+    publish("uptime", std::to_string(esp_timer_get_time() / 1000000));
+    publish("images", std::to_string(rendered.load()));
+    publish("format", deckwire::format_name(proto.format));
+    publish("hits", std::to_string(stats.hits.load()));
+    publish("brightness", std::to_string(applied_level.load()));
+  }
+  void configure_device(std::string_view encoded) {
+    // Limit both Base64 input and ArduinoJson allocation. Ignore unrelated
+    // surface fields such as rotation and custom variable bindings.
+    uint8_t bytes[1536];
     size_t n = 0;
-    while (n < s.size()) {
-      int sent = send(sock, s.data() + n, s.size() - n, 0);
-      if (sent <= 0) {
-        broken = true;
-        return false;
+    if (encoded.empty() || encoded.size() > sizeof(bytes) * 4 / 3 ||
+        mbedtls_base64_decode(bytes, sizeof(bytes), &n, (const uint8_t*)encoded.data(), encoded.size()))
+      return;
+    JsonDocument filter, doc;
+    filter["lockDim"] = filter["lockLevel"] = filter["statsSeconds"] = true;
+    if (deserializeJson(doc, bytes, n, DeserializationOption::Filter(filter))) return;
+    preferences.dim = doc["lockDim"] | false;
+    int level = doc["lockLevel"] | 25;
+    int interval = doc["statsSeconds"] | 30;
+    preferences.lock_level = level >= 1 && level <= 100 ? level : 25;
+    preferences.interval = interval >= 5 && interval <= 300 ? interval : 30;
+  }
+  bool control(std::string_view cmd, std::string_view s) {
+    using namespace deckwire;
+    if (cmd == "BITMAP-EVICT") return pipeline.evict(s);
+    if (cmd == "BRIGHTNESS") {
+      int level = decimal(field(s, "VALUE"), 100);
+      if (level >= 0) preferences.brightness = level;
+    } else if (cmd == "DEVICE-CONFIG") {
+      configure_device(field(s, "CONFIG"));
+    } else if (cmd == "VARIABLE-VALUE" && field(s, "VARIABLE") == "limit") {
+      auto data = field(s, "VALUE");
+      uint8_t buf[32];
+      size_t size = 0;
+      if (data.size() <= 44 &&
+          !mbedtls_base64_decode(buf, sizeof(buf), &size, (const uint8_t*)data.data(), data.size())) {
+        int limit = decimal({reinterpret_cast<char*>(buf), size}, 100);
+        preferences.limit = limit > 0 ? limit : 100;
       }
-      n += sent;
     }
+    set_brightness(preferences.level(proto.pad.locked));
     return true;
   }
-  void packet() {
+  bool bitmap(int key, std::string_view data, std::string_view tag, bool paint) {
+    if (key < 0 && paint) {
+      stats.page_render_us = stats.page_usb_us = 0;
+      stats.clear_at = esp_timer_get_time();
+      pipeline.cancel(false);
+      clear.begin(millis());
+      showing_offline = false;
+      return true;
+    }
+    if (paint) clear.replace(key);
+    if (paint && showing_offline) {
+      showing_offline = false;
+      if (!pipeline.schedule(-1, {}, {}, true)) return false;
+    }
+    return pipeline.schedule(key, data, tag, paint);
+  }
+  bool packet(std::string_view line) {
     const auto previous = proto.pad;
+    const bool registered = proto.registered;
     if (!proto.line(
             line, [this](const std::string& s) { return write(s); },
-            [this](int i, std::string_view data) {
-              if (i < 0) {
-                for (int k = 0; k < N; k++) canvas.bitmap(k, {});
-              } else if (!canvas.bitmap(i, data))
-                ESP_LOGW(TAG, "Invalid bitmap key %d", i);
-            }))
-      broken = true;
+            [this](int i, std::string_view data, std::string_view tag, bool paint) {
+              return bitmap(i, data, tag, paint);
+            },
+            [this](auto command, auto s) { return control(command, s); })) {
+      // Re-register without IDs on loss of cache synchronization. Never
+      // resolve a missing reference to a different picture.
+      if (proto.cached || proto.cache_pending) proto.preview = false;
+      return false;
+    }
     const auto& pad = proto.pad;
     if (pad.locked != previous.locked || pad.rotation != previous.rotation) {
-      // Companion redraws the page after unlock. Remove every cached
-      // digit first, including on keys that have no page assignment.
-      for (int i = 0; i < N; i++) {
-        if (pad.locked) canvas.pin_key(i, pad);
-        else canvas.bitmap(i, {});
-      }
       ++input_epoch;
+      clear = {};
+      pipeline.cancel(false);
+      showing_offline = false;
+      if (pad.locked) {
+        for (int i = 0; i < N; i++) canvas.pin_key(i, pad);
+      } else if (!pipeline.schedule(-1, {}, {}, true)) return false;
+      set_brightness(preferences.level(pad.locked));
+      stats.lock = pad.locked;
     } else if (pad.locked && pad.dots != previous.dots) {
       for (int i = 0; i < N; i++)
         if (pad.symbol(i) == deckwire::PinPad::STATUS) canvas.pin_key(i, pad);
     }
-    satellite_ok = proto.registered;
-    last_rx = millis();
-    line.clear();
-  }
-  void receive() {
-    if ((!net && host != "127.0.0.1") || host.empty()) {
-      if (sock >= 0) reset_link();
-      return;
+    if (!registered && proto.registered) {
+      ++input_epoch;
+      if (ever_registered) ++stats.reconnects;
+      ever_registered = true;
+      if (showing_offline && !pipeline.schedule(-1, {}, {}, true)) return false;
+      showing_offline = false;
+      stats.format = static_cast<unsigned>(proto.format);
+      int minor = deckwire::api_minor(proto.version);
+      if (minor >= 0) stats.version = 1000 + minor;
+      stats.preview = proto.cached;
+      satellite_ok = true;
+      diagnostics();
+      advertise_update();
+      ESP_LOGI(TAG, "Satellite registered, %s, bitmap IDs %s", deckwire::format_name(proto.format),
+               proto.cached ? "enabled" : "disabled");
     }
+    last_rx = millis();
+    return !broken;
+  }
+  bool receive() {
     uint32_t now = millis();
-    if (sock < 0) {
-      if ((int32_t)(now - retry) < 0) return;
-      sock = dial(host);
-      retry = now + 5000;
-      if (sock < 0) return;
+    if (!valid_host || (!net && endpoint.hostname != "127.0.0.1") ||
+        !presence.wanted(connected, keep_online, link.active(), now)) {
+      if (link.active()) reset_link(true);
+      return false;
+    }
+    if (!link.active()) {
+      if ((int32_t)(now - retry) < 0) return false;
+      if (!link.open(endpoint)) {
+        retry = millis() + 5000;
+        return false;
+      }
       opened = last_rx = last_ping = millis();
     }
+    // Reads are bounded by elapsed time as well as bytes. Service key edges
+    // between chunks even under a continuous stream of image updates.
     char buf[1536];
-    for (int i = 0; i < 16 && !broken; i++) {
-      int n = recv(sock, buf, sizeof buf, MSG_DONTWAIT);
-      if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+    bool busy = false;
+    auto start = esp_timer_get_time();
+    for (int i = 0; i < 32 && !broken; i++) {
+      int n = link.read(buf, sizeof buf);
       if (n <= 0) {
-        broken = true;
+        if (n < 0) broken = true;
         break;
       }
-      for (int j = 0; j < n && !broken; j++) {
-        if (buf[j] == '\n')
-          packet();
-        else if (line.size() >= deckwire::MAX_LINE)
-          broken = true;
-        else
-          line += buf[j];
-      }
+      stats.bytes += n;
+      busy = true;
+      if (!lines.push({buf, (size_t)n}, [this](auto line) { return packet(line); })) broken = true;
+      drain_keys();
+      if (esp_timer_get_time() - start >= 3000) break;
     }
     now = millis();
+    if (stats.clear_at && now - clear.started >= 5000) stats.clear_at = 0;
+    auto blank = clear.due(now);
+    for (int i = 0; i < N; ++i)
+      if ((blank & (1u << i)) && !pipeline.schedule(i, {}, {}, true)) broken = true;
+    if (pipeline.unhealthy()) {
+      // A server may send artwork that doesn't fit the decoder's limits.
+      // Request raw images on the next connection to this server.
+      proto.preference = deckwire::Format::RGB;
+      proto.preview = false;
+      broken = true;
+    }
     if (proto.registration_expired(opened, now)) {
-      ESP_LOGW(TAG, "Satellite registration timed out, reconnecting");
-      reset_link();
-      return;
+      ESP_LOGW(TAG, "Satellite registration timed out");
+      broken = true;
     }
     // Companion 5.1.5 expires idle TCP clients after five seconds.
-    if (now - last_ping >= 1500) {
+    if (!broken && link.ready() && now - last_ping >= 1500) {
       write("PING deck\n");
       last_ping = now;
     }
+    if (!broken && proto.registered &&
+        (was_attached != connected || now - last_stats >= preferences.interval * 1000))
+      diagnostics();
     if (broken || now - last_rx > 30000) reset_link();
+    return busy;
   }
   void configure_mqtt() {
     if (mqtt) {
@@ -236,7 +356,16 @@ struct Runtime {
   }
   void process(Event e) {
     if (e.epoch != input_epoch.load()) return;
+    if (e.down || e.physical) {
+      auto wait = static_cast<uint32_t>(esp_timer_get_time()) - e.queued;
+      if (wait > stats.key_wait_us) stats.key_wait_us = wait;
+    }
     int i = e.key;
+    if (i == N) {
+      auto message = proto.navigate(e.down);
+      if (!message.empty()) write(message);
+      return;
+    }
     if (e.down)
       held |= 1u << i;
     else
@@ -261,21 +390,55 @@ struct Runtime {
       if (!xQueueSend(posts, &p, 0)) ESP_LOGW(TAG, "Webhook queue full");
     }
   }
+  void drain_keys() {
+    Snapshot snapshot;
+    while (read_event(snapshot)) {
+      uint16_t changes = snapshot.mask ^ physical_mask;
+      physical_mask = snapshot.mask;
+      if (snapshot.epoch != input_epoch) continue;
+      for (int i = 0; i < N; ++i) {
+        if (changes & (1u << i))
+          process({snapshot.epoch, snapshot.queued, (uint8_t)i, bool(snapshot.mask & (1u << i)), true});
+      }
+    }
+    Event e;
+    while (xQueueReceive(keys_out, &e, 0)) {
+      process(e);
+      if (e.key < N) {
+        e.down = false;
+        process(e);
+      }
+    }
+  }
+
   void run() {
-    if (!canvas.init()) {
-      ESP_LOGE(TAG, "No PSRAM for canvas");
+    using namespace deckwire;
+    lines.data = static_cast<char*>(heap_caps_malloc(MAX_LINE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!lines.data || !canvas.init() || !pipeline.start()) {
+      ESP_LOGE(TAG, "Cannot start image pipeline");
       return;
     }
+    network_task = xTaskGetCurrentTaskHandle();
     for (;;) {
       unsigned dirty = updates.exchange(0);
-      if (dirty & (1u << SAT)) {
-        reset_link();
+      if ((dirty & (1u << SAT)) ||
+          (!host.empty() && (dirty & ((1u << FORMAT) | (1u << PREVIEW))))) {
+        bool leaving = !host.empty();
         host = value(SAT);
-        if (host.empty())
+        if (leaving && host.empty()) set_brightness(100);
+        valid_host = endpoint.parse(host);
+        reset_link(true);
+        auto format = value(FORMAT);
+        proto.preference = format == "RGB" ? Format::RGB : format == "PNG" ? Format::PNG :
+                           format == "WebP" ? Format::WEBP : Format::AUTO;
+        proto.preview = value(PREVIEW) == "1";
+        if (host.empty()) {
+          showing_offline = false;
           dirty |= (1u << N) - 1;
-        else
-          for (int i = 0; i < N; i++) canvas.bitmap(i, {});
+        } else if (!valid_host) ESP_LOGW(TAG, "Invalid Companion endpoint");
       }
+      if (dirty & (1u << VIRTUAL)) keep_online = value(VIRTUAL) == "1";
+      if (dirty & (1u << NOTICE)) advertise_update();
       if (dirty & (1u << MQTT)) configure_mqtt();
       if (host.empty())
         for (int i = 0; i < N; i++)
@@ -289,10 +452,16 @@ struct Runtime {
           override_label[l.key] = l.text;
           tile(l.key);
         }
-      Event e;
-      while (xQueueReceive(keys_out, &e, 0)) process(e);
-      receive();
-      vTaskDelay(pdMS_TO_TICKS(10));
+      drain_keys();
+      bool busy = receive();
+      if (millis() - last_sample >= 1000) {
+        stats.free_internal = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        stats.free_external = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
+        stats.net_stack = uxTaskGetStackHighWaterMark(nullptr);
+        last_sample = millis();
+      }
+      if (busy) taskYIELD();
+      else ulTaskNotifyTake(pdTRUE, std::max<TickType_t>(1, pdMS_TO_TICKS(5)));
     }
   }
 };
@@ -301,7 +470,7 @@ void run_network(void*) {
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   char id[32];
   snprintf(id, sizeof id, "deckz-%02x%02x%02x", mac[3], mac[4], mac[5]);
-  Runtime runtime(id);
+  static Runtime runtime(id);
   runtime.run();
   vTaskDelete(nullptr);
 }
@@ -322,22 +491,23 @@ void DeckBridge::configure(unsigned slot, const std::string& v) {
   if (settings[slot] == v) return;
   settings[slot] = v;
   updates.fetch_or(1u << slot);
+  wake_network();
 }
 void DeckBridge::tap(unsigned k) {
-  if (k < N) {
-    enqueue(k, true, false);
-    enqueue(k, false, false);
-  }
+  if (k < N) enqueue(k, true, false);
+}
+void DeckBridge::navigate(bool forward) { enqueue(N, forward, false); }
+std::string DeckBridge::image_format() const {
+  if (!satellite_ok) return "offline";
+  return deckwire::format_name(static_cast<deckwire::Format>(stats.format.load()));
+}
+std::string DeckBridge::session() const {
+  unsigned n = stats.version.load();
+  return n ? "1." + std::to_string(n - 1000) : (satellite_ok ? "legacy" : "offline");
 }
 bool DeckBridge::satellite() const { return satellite_ok; }
 bool DeckBridge::broker() const { return mqtt_ok; }
 void DeckBridge::loop() {
   net = network::is_connected();
-  uint16_t next;
-  while (read_event(next)) {
-    for (int i = 0; i < N; i++)
-      if ((next ^ mask_) & (1u << i)) enqueue(i, next & (1u << i), true);
-    mask_ = next;
-  }
 }
 }  // namespace esphome::deck_bridge

@@ -12,6 +12,13 @@ def check_shared(config):
     assert config["logger"]["hardware_uart"] == "UART0"
     assert config["deck_bridge"]["id"] == "bridge"
     assert config["web_server"]["auth"]["type"] == "digest"
+    controls = {item["name"]: item for item in config["switch"]}
+    for name in ("Satellite bitmap cache preview", "Keep surface without USB"):
+        assert controls[name]["restore_mode"] == "RESTORE_DEFAULT_OFF"
+    formats = next(item for item in config["select"] if item["name"] == "Satellite bitmap format")
+    assert formats["options"] == ["Auto", "RGB", "PNG", "WebP"]
+    assert formats["initial_option"] == "Auto"
+    assert {"Companion locked", "Bitmap cache active"} <= {item["name"] for item in config["binary_sensor"]}
     assert [b["name"] for b in config["button"] if b["name"].startswith("Tap ")] == [
         f"Tap {n:02}" for n in range(1, 16)
     ]
@@ -44,6 +51,7 @@ def main():
         check_ethernet(config)
     else:
         assert has_rssi and "wifi" in config and "ethernet" not in config
+        assert config["wifi"]["power_save_mode"].lower() == "none"
         assert "captive_portal" in config
     print(f"PASS: {entry} hardware and network configuration")
 
