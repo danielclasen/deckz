@@ -20,9 +20,12 @@ namespace {
 constexpr int N = 15;
 constexpr int SAT = N, MQTT = N + 1;
 static const char* TAG = "deck.net";
+// Events queued on one screen must not turn into actions on the next.
+std::atomic<unsigned> input_epoch{};
 struct Event {
+  unsigned epoch;
   uint8_t key;
-  bool down;
+  bool down, physical;
 };
 QueueHandle_t keys_out, posts, labels;
 std::atomic<bool> net{}, satellite_ok{}, mqtt_ok{};
@@ -33,8 +36,8 @@ std::string value(int i) {
   std::lock_guard<std::mutex> g(cfg_lock);
   return settings[i];
 }
-void enqueue(int key, bool down) {
-  Event e{(uint8_t)key, down};
+void enqueue(int key, bool down, bool physical) {
+  Event e{input_epoch.load(), (uint8_t)key, down, physical};
   if (keys_out && !xQueueSend(keys_out, &e, 0)) ESP_LOGW(TAG, "Event queue full");
 }
 struct Post {
@@ -123,7 +126,10 @@ struct Runtime {
     line.clear();
     broken = false;
     satellite_ok = false;
+    if (proto.pad.locked)
+      for (int i = 0; i < N; i++) canvas.bitmap(i, {});
     proto.reset();
+    ++input_epoch;
     retry = millis() + 4000;
   }
   bool write(const std::string& s) {
@@ -139,6 +145,7 @@ struct Runtime {
     return true;
   }
   void packet() {
+    const auto previous = proto.pad;
     if (!proto.line(
             line, [this](const std::string& s) { return write(s); },
             [this](int i, std::string_view data) {
@@ -148,6 +155,19 @@ struct Runtime {
                 ESP_LOGW(TAG, "Invalid bitmap key %d", i);
             }))
       broken = true;
+    const auto& pad = proto.pad;
+    if (pad.locked != previous.locked || pad.rotation != previous.rotation) {
+      // Companion redraws the page after unlock. Remove every cached
+      // digit first, including on keys that have no page assignment.
+      for (int i = 0; i < N; i++) {
+        if (pad.locked) canvas.pin_key(i, pad);
+        else canvas.bitmap(i, {});
+      }
+      ++input_epoch;
+    } else if (pad.locked && pad.dots != previous.dots) {
+      for (int i = 0; i < N; i++)
+        if (pad.symbol(i) == deckwire::PinPad::STATUS) canvas.pin_key(i, pad);
+    }
     satellite_ok = proto.registered;
     last_rx = millis();
     line.clear();
@@ -215,13 +235,15 @@ struct Runtime {
     }
   }
   void process(Event e) {
+    if (e.epoch != input_epoch.load()) return;
     int i = e.key;
     if (e.down)
       held |= 1u << i;
     else
       held &= ~(1u << i);
     if (!host.empty()) {
-      if (satellite_ok) write(deckwire::press(proto.id, i, e.down));
+      auto message = proto.input(i, e.down, e.physical);
+      if (!message.empty()) write(message);
       return;
     }
     tile(i);
@@ -303,8 +325,8 @@ void DeckBridge::configure(unsigned slot, const std::string& v) {
 }
 void DeckBridge::tap(unsigned k) {
   if (k < N) {
-    enqueue(k, true);
-    enqueue(k, false);
+    enqueue(k, true, false);
+    enqueue(k, false, false);
   }
 }
 bool DeckBridge::satellite() const { return satellite_ok; }
@@ -314,7 +336,7 @@ void DeckBridge::loop() {
   uint16_t next;
   while (read_event(next)) {
     for (int i = 0; i < N; i++)
-      if ((next ^ mask_) & (1u << i)) enqueue(i, next & (1u << i));
+      if ((next ^ mask_) & (1u << i)) enqueue(i, next & (1u << i), true);
     mask_ = next;
   }
 }

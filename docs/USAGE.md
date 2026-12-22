@@ -78,6 +78,33 @@ Standalone actions stay disabled to avoid unintended triggers. Clear the
 host field to return to standalone mode. Key settings and hosts persist
 through restarts, while the image cache is volatile.
 
+### Companion PIN lock
+
+When Companion locks the surface, deckz replaces the page with a numeric
+keypad. The layout matches Companion's 15-key Stream Deck in landscape.
+
+```text
+┌──────┬─────┬─────┬─────┬─────┐
+│      │  7  │  8  │  9  │     │
+├──────┼─────┼─────┼─────┼─────┤
+│ Lock │  4  │  5  │  6  │  0  │
+├──────┼─────┼─────┼─────┼─────┤
+│      │  1  │  2  │  3  │     │
+└──────┴─────┴─────┴─────┴─────┘
+```
+
+Press the physical number keys. The amber lock shows up to eight dots
+as Companion acknowledges digits. The lock and blank corners take no
+input. Companion checks the PIN and restores the page automatically.
+If the dots clear and the keypad stays up, start a fresh entry.
+There is no Enter key. Web and ESPHome **Tap** buttons cannot enter
+digits. In portrait, the lock is above the keypad and zero is below it.
+
+Use a PIN unique to Companion. Satellite TCP sends individual
+digits in clear text. Restrict it to a trusted network and keep verbose
+protocol logs private. The PIN is configured in Companion. Never put it
+in the ESPHome configuration or publish it in a diagnostic report.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -88,6 +115,7 @@ through restarts, while the image cache is volatile.
 | USB connected stays off | Verify data cable, VID:PID and the selected profile’s logs. Try **Reset USB** after checking power. |
 | Blank images | Watch **Images delivered** and **USB attachments**. Check Companion connectivity and page content. |
 | Companion disconnects | Check routing, the TCP listener and firewall. A running web UI alone does not establish Satellite connectivity. |
+| All 15 keys show padlocks | Update the bridge firmware and reconnect Satellite. Older deckz builds receive generic lock artwork and cannot submit digits. Check that the server supports Satellite PIN entry. |
 | MQTT linked stays off | Check broker access and anonymous client policy. Leave MQTT disabled if your broker requires credentials. |
 
 **Trust boundary.** Web Digest authentication does not encrypt HTTP.

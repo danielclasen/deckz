@@ -51,7 +51,7 @@ static void emit(uint16_t mask) {
     xQueueSend(events, &keys, 0);
     ESP_LOGW(TAG, "Key queue overflow, resynchronized");
   }
-  ESP_LOGI(TAG, "Keys %04x", keys);
+  // A raw key mask would also disclose physical PIN entry in ESPHome logs.
 }
 static void notify(const usb_host_client_event_msg_t* e, void*) {
   if (e->event == USB_HOST_CLIENT_EVENT_NEW_DEV) pending = e->new_dev.address;

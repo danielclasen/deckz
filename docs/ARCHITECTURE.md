@@ -41,6 +41,23 @@ Stream Deck <-> USB worker <-> key snapshots -> ESPHome loop
   bursts can drop events. HTTP has its own worker. Do not rely on the
   bridge for safety-critical actions.
 
+## Satellite PIN entry
+
+The bridge advertises `PINCODE_LOCK=FULL` in `ADD-DEVICE`. Companion
+owns the PIN and the lock policy. A matching `LOCKED-STATE` supplies
+the lock flag, masked character count and optional surface rotation.
+The same mapping drives the local keypad renderer and input handling.
+The network worker redraws the status tile when only the count changes.
+Ordinary page updates cannot overwrite the keypad while locked.
+
+Only a physical digit down sends a `PINCODE-KEY` message. Releases,
+synthetic taps and unused tiles send nothing while locked. Screen
+changes invalidate queued events, and a release is sent to the normal
+page only for a press forwarded to that page. Unlock clears the keypad
+cache before Companion repaints the page. A new connection starts with
+fresh protocol state. The firmware does not log USB key masks or assemble
+the PIN. Satellite traffic itself is unencrypted.
+
 ## USB compatibility
 
 The Scissor Deck advertises unusually large interrupt endpoints.

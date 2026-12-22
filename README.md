@@ -8,7 +8,8 @@ Waveshare PoE module, one Ethernet cable brings power and data to the
 desk. No computer needs to sit beside the Deck.
 
 * **Companion Satellite** displays a remote Bitfocus Companion layout and
-  sends press and release events back to the server.
+  sends press and release events back to the server. A locked surface
+  shows a [numeric PIN keypad](docs/USAGE.md#companion-pin-lock).
 * **Standalone** runs without Companion. Set labels and HTTP actions in a
   browser, send MQTT labels or subscribe to button events.
 * **ESPHome** provides OTA updates, local web controls, networking and

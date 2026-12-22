@@ -152,3 +152,10 @@ the release reaches the receiver. Link Companion, change pages, restart
 the server and watch for reconnection. Clear the host to restore standalone
 mode. Verify OTA and persisted settings. Record board revision, versions
 and results without identifiers or logs containing credentials.
+
+For PIN testing use a temporary Companion PIN on a trusted network.
+Lock the surface and verify the [keypad layout](USAGE.md#companion-pin-lock).
+Check masked feedback, then finish the PIN on the physical Deck. Verify
+the original page returns without a button action on release. Reconnect
+while locked and confirm the keypad returns. Keep test digits out of
+screenshots, logs and fixtures.

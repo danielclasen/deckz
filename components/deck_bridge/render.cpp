@@ -1,4 +1,5 @@
 #include "render.h"
+#include "pinpad.h"
 #include "deck_bridge.h"
 #include "esp_jpeg_enc.h"
 #include "esp_heap_caps.h"
@@ -36,6 +37,10 @@ bool Canvas::bitmap(int key, std::string_view encoded) {
       return false;
   }
   return save(key);
+}
+void Canvas::pin_key(int key, const PinPad& pad) {
+  draw_pin_key(rgb, pad, key);
+  if (!save(key)) ESP_LOGE("deck.render", "Could not render PIN keypad");
 }
 // Five rows of three-bit strokes per glyph.
 static constexpr const char* glyphs[] = {

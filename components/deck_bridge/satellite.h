@@ -15,7 +15,7 @@ constexpr unsigned MAX_LINE = 24576;
 inline std::string hello(const std::string& id) {
   return "ADD-DEVICE DEVICEID=" + id +
          " PRODUCT_NAME=\"Stream Deck MK.2 Scissor\" KEYS_TOTAL=15 KEYS_PER_ROW=5 BITMAPS=72 "
-         "BITMAP_FORMAT=rgb BRIGHTNESS=0\n";
+         "BITMAP_FORMAT=rgb BRIGHTNESS=0 PINCODE_LOCK=FULL\n";
 }
 inline std::string press(const std::string& id, int index, bool down) {
   return "KEY-PRESS DEVICEID=" + id + " KEY=" + std::to_string(index) + " PRESSED=" + (down ? "1\n" : "0\n");
@@ -53,11 +53,77 @@ inline void rotate(uint8_t* rgb) {
   for (unsigned i = 0; i < PIXELS / 2; i++)
     for (unsigned c = 0; c < 3; c++) std::swap(rgb[i * 3 + c], rgb[(PIXELS - i - 1) * 3 + c]);
 }
+// Companion owns the PIN. Store only its display state and a bounded dot count.
+struct PinPad {
+  static constexpr int BLANK = -1, STATUS = -2;
+  bool locked = false;
+  unsigned dots = 0;
+  int rotation = 0;
+
+  // The input map and the artwork must always agree, including in portrait.
+  int symbol(int key_index) const {
+    if (key_index < 0 || key_index >= 15) return BLANK;
+    constexpr int landscape[] = {BLANK, 7, 8, 9, BLANK, STATUS, 4, 5, 6, 0, BLANK, 1, 2, 3, BLANK};
+    constexpr int portrait[] = {BLANK, STATUS, BLANK, 7, 8, 9, 4, 5, 6, 1, 2, 3, BLANK, 0, BLANK};
+    const int x = key_index % 5, y = key_index / 5;
+    switch (rotation) {
+      case 90: return portrait[x * 3 + 2 - y];
+      case -90: return portrait[(4 - x) * 3 + y];
+      case 180: return landscape[14 - key_index];
+      default: return landscape[key_index];
+    }
+  }
+
+  bool update(std::string_view message) {
+    auto flag = field(message, "LOCKED");
+    if (flag != "1" && flag != "0") return false;
+    auto angle = field(message, "ROTATION");
+    int degrees = 0;
+    if (angle == "90") degrees = 90;
+    else if (angle == "-90") degrees = -90;
+    else if (angle == "180") degrees = 180;
+    else if (!angle.empty() && angle != "0") return false;
+    auto count = field(message, "CHARACTER_COUNT");
+    if (count.empty()) return false;
+    unsigned n = 0;
+    for (char c : count) {
+      if (c < '0' || c > '9') return false;
+      n = n * 10 + (c - '0');
+      if (n > 8) n = 8;
+    }
+    locked = flag == "1";
+    dots = locked ? n : 0;
+    rotation = locked ? degrees : 0;
+    return true;
+  }
+};
+
 struct Protocol {
   std::string id;
   bool registered = false, requested = false;
+  PinPad pad;
+  uint16_t normal_down = 0;
   explicit Protocol(std::string name) : id(std::move(name)) {}
-  void reset() { registered = requested = false; }
+  void reset() {
+    registered = requested = false;
+    pad = {};
+    normal_down = 0;
+  }
+
+  std::string input(int index, bool down, bool physical) {
+    if (!registered || index < 0 || index >= 15) return {};
+    if (pad.locked) {
+      int digit = pad.symbol(index);
+      if (!physical || !down || digit < 0) return {};
+      return "PINCODE-KEY DEVICEID=" + id + " KEY=" + std::to_string(digit) + "\n";
+    }
+    // A final PIN digit may be released after the normal page is back.
+    const uint16_t bit = 1u << index;
+    if (down) normal_down |= bit;
+    else if (normal_down & bit) normal_down &= ~bit;
+    else return {};
+    return press(id, index, down);
+  }
 
   // Companion may send the duplicate-ID error to a previous connection.
   // PONG traffic on the new socket must not extend registration forever.
@@ -81,6 +147,14 @@ struct Protocol {
       return registered;
     }
     if (!requested) return true;
+    // The first drawing can be queued before ADD-DEVICE OK. Late page
+    // bitmaps and clears must never overwrite a local PIN keypad.
+    if (cmd == "LOCKED-STATE") {
+      if (!pad.update(s)) return false;
+      normal_down = 0;
+      return true;
+    }
+    if (pad.locked) return true;
     if (cmd == "KEYS-CLEAR") bitmap(-1, {});
     if (cmd == "KEY-STATE") {
       int k = key(s);
