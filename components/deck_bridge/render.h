@@ -1,17 +1,23 @@
 #pragma once
-#include "satellite.h"
+#include "image.h"
 #include "esp_jpeg_enc.h"
 #include <string>
+#include <string_view>
+
+namespace deckwire { struct PinPad; }
 namespace esphome::deck_bridge {
 class Canvas {
  public:
+  Canvas() = default;
+  Canvas(const Canvas&) = delete;
+  Canvas& operator=(const Canvas&) = delete;
+  ~Canvas();
   bool init();
-  bool bitmap(int key, std::string_view encoded);
   size_t encode_bitmap(std::string_view encoded);
   const uint8_t* image() const { return jpg; }
   void offline();
   void pin_key(int key, const deckwire::PinPad& pad);
-  void tile(int key, const std::string& config, bool down);
+  void tile(int key, std::string label, bool down);
 
  private:
   uint8_t *rgb = nullptr, *jpg = nullptr, *packed = nullptr;

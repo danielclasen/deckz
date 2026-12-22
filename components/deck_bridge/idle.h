@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 
 namespace deckwire {
 struct IdleSettings {
@@ -15,7 +16,7 @@ class IdleDisplay {
  public:
   enum class Stage { Active, Dimmed, Sleeping };
 
-  void reset(uint64_t now) {
+  void restart(uint64_t now) {
     last_ = now;
     stage_ = Stage::Active;
     level_ = target_ = -1;
@@ -68,6 +69,9 @@ class IdleDisplay {
     return level_;
   }
 
+  bool held(unsigned key) const {
+    return key < std::numeric_limits<decltype(held_)>::digits && (held_ & (1u << key));
+  }
   Stage stage() const { return stage_; }
   bool black() const { return black_; }
 

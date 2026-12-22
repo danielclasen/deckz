@@ -1,4 +1,6 @@
 .claude/worktrees/
+.desloppify/
+/scorecard.png
 .esphome/
 .venv/
 __pycache__/

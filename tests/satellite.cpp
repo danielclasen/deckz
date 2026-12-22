@@ -35,7 +35,7 @@ static void check_keypad() {
   auto receive = [&](std::string_view s) {
     return p.line(s, [](const std::string&) { return true; },
                   [&](int, std::string_view, std::string_view, bool) { ++draws; return true; },
-                  [](auto, auto) { return true; });
+                  [](Control) { return true; });
   };
   constexpr auto lock = "LOCKED-STATE DEVICEID=\"pad\" LOCKED=1 CHARACTER_COUNT=0 ROTATION=0 \r";
   assert(receive(lock) && !p.pad.locked);
@@ -112,10 +112,10 @@ int main() {
   Protocol p("test");
   std::string response;
   int target = -2;
-  auto parse = [&](std::string s) {
+  auto parse = [&](std::string_view s) {
     return p.line(
         s,
-        [&](std::string msg) {
+        [&](const std::string& msg) {
           response = msg;
           return true;
         },
@@ -123,7 +123,10 @@ int main() {
           target = i;
           assert(b.empty() || b.size() == 20736);
           return paint;
-        }, [](auto, auto) { return true; });
+        }, [&](const Control& command) {
+          if (command.kind == Control::Kind::Clear) target = -1;
+          return true;
+        });
   };
   assert(parse("KEY-STATE DEVICEID=test KEY=1") && target == -2);
   assert(!parse("ADD-DEVICE OK DEVICEID=test") && !p.registered);

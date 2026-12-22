@@ -1,0 +1,30 @@
+#!/bin/sh
+# Run the firmware against deterministic substitutes for ESP hardware and I/O.
+# Use the actual ArduinoJson and mbedTLS sources chosen by this ESPHome build.
+set -eu
+build=$1
+tmp=$2
+idf=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["idf_path"])' "$build/build/project_description.json")
+mbed="$idf/components/mbedtls/mbedtls"
+json="$build/managed_components/bblanchon__arduinojson/src"
+cc -std=c11 -I"$mbed/include" -c "$mbed/library/base64.c" -o "$tmp/base64.o"
+
+# Supply only the IDF header names imported by the workers. Each test
+# translation unit provides its own narrow substitutes for device APIs.
+mkdir -p "$tmp"/sdk/freertos "$tmp"/sdk/usb "$tmp"/sdk/lwip "$tmp"/sdk/esphome/core "$tmp"/sdk/esphome/components/network
+for header in esphome/core/component esphome/components/network/util esp_timer esp_heap_caps esp_log esp_system esp_mac \
+    freertos/FreeRTOS freertos/task freertos/queue freertos/semphr lwip/sockets lwip/netdb usb/usb_host \
+    esp_http_client mqtt_client; do
+  echo '#include "platform.h"' > "$tmp/sdk/$header.h"
+done
+# shellcheck disable=SC2046
+c++ -std=c++17 -UNDEBUG -Wall -Wextra -Werror -Itests/workers -I"$tmp/sdk" -Icomponents/deck_bridge \
+    -I"$json" -I"$mbed/include" tests/workers/*.cpp "$tmp/base64.o" \
+    components/deck_bridge/deck_bridge.cpp components/deck_bridge/render.cpp \
+    components/deck_bridge/pipeline.cpp components/deck_bridge/preferences.cpp \
+    $(pkg-config --cflags --libs libwebp libpng) -o "$tmp/workers"
+# Each process starts with fresh firmware state and empty I/O queues.
+for suite in drivers routing display; do
+  "$tmp/workers" "$suite"
+  echo "PASS: worker $suite tests"
+done

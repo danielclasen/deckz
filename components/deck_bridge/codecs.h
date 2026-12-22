@@ -1,5 +1,7 @@
 #pragma once
-#include "satellite.h"
+#include "image.h"
+#include <cstring>
+#include <string_view>
 #include <array>
 #include <png.h>
 #include <webp/decode.h>

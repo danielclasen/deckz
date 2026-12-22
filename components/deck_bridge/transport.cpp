@@ -1,8 +1,10 @@
 #include "transport.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <unistd.h>
 
@@ -12,7 +14,7 @@ void Transport::event(void* arg, esp_event_base_t, int32_t event_id, void* paylo
   if (event_id == WEBSOCKET_EVENT_ERROR || event_id == WEBSOCKET_EVENT_DISCONNECTED ||
       event_id == WEBSOCKET_EVENT_CLOSED) self.failed_ = true;
   if (event_id != WEBSOCKET_EVENT_DATA || self.failed_) return;
-  auto* p = static_cast<esp_websocket_event_data_t*>(payload);
+  const auto* p = static_cast<const esp_websocket_event_data_t*>(payload);
   if (p->op_code > 2 || p->data_len <= 0) return;  // ignore control frames
   const unsigned length = p->data_len, tail = self.used_.load(), offset = tail % CAPACITY;
   if (length > CAPACITY - (tail - self.read_.load())) {
@@ -28,7 +30,10 @@ void Transport::event(void* arg, esp_event_base_t, int32_t event_id, void* paylo
 bool Transport::open(const deckwire::Endpoint& ep) {
   if (ep.websocket) {
     if (!data_) data_ = static_cast<char*>(heap_caps_malloc(CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!data_) return false;
+    if (!data_) {
+      ESP_LOGW("deck.net", "Cannot allocate WebSocket receive buffer");
+      return false;
+    }
     used_ = 0;
     read_ = 0;
     failed_ = false;
@@ -40,9 +45,18 @@ bool Transport::open(const deckwire::Endpoint& ep) {
     config.buffer_size = 4096;
     config.task_stack = 5120;
     ws_ = esp_websocket_client_init(&config);
-    if (!ws_) return false;
-    if (esp_websocket_register_events(ws_, WEBSOCKET_EVENT_ANY, event, this) != ESP_OK ||
-        esp_websocket_client_start(ws_) != ESP_OK) {
+    if (!ws_) {
+      ESP_LOGW("deck.net", "Cannot initialize WebSocket client");
+      return false;
+    }
+    const char* step = "event registration";
+    auto result = esp_websocket_register_events(ws_, WEBSOCKET_EVENT_ANY, event, this);
+    if (result == ESP_OK) {
+      step = "start";
+      result = esp_websocket_client_start(ws_);
+    }
+    if (result != ESP_OK) {
+      ESP_LOGW("deck.net", "WebSocket %s failed: %s", step, esp_err_to_name(result));
       close();
       return false;
     }
@@ -52,14 +66,24 @@ bool Transport::open(const deckwire::Endpoint& ep) {
   addrinfo hint{}, *list = nullptr;
   hint.ai_family = AF_INET;
   hint.ai_socktype = SOCK_STREAM;
-  if (getaddrinfo(ep.hostname.c_str(), ep.port.c_str(), &hint, &list) != 0) return false;
+  const int result = getaddrinfo(ep.hostname.c_str(), ep.port.c_str(), &hint, &list);
+  if (result != 0) {
+    ESP_LOGW("deck.net", "TCP name resolution failed (%d)", result);
+    return false;
+  }
+  auto fail = [&](const char* operation) {
+    int error = errno;
+    close();
+    ESP_LOGW("deck.net", "TCP %s failed (errno %d)", operation, error);
+  };
   socket_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (socket_ >= 0) {
+  if (socket_ < 0) fail("socket");
+  else {
     timeval timeout = {1, 0};
     int on = 1;
-    setsockopt(socket_, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-    setsockopt(socket_, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-    if (connect(socket_, list->ai_addr, list->ai_addrlen) < 0) close();
+    if (setsockopt(socket_, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout) < 0) fail("SO_SNDTIMEO");
+    else if (setsockopt(socket_, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on) < 0) fail("TCP_NODELAY");
+    else if (connect(socket_, list->ai_addr, list->ai_addrlen) < 0) fail("connect");
   }
   freeaddrinfo(list);
   return active();
@@ -84,7 +108,7 @@ int Transport::read(char* buffer, size_t capacity) {
     return n;
   }
   int n = recv(socket_, buffer, capacity, MSG_DONTWAIT);
-  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return 0;
   return n > 0 ? n : -1;
 }
 
@@ -93,6 +117,7 @@ bool Transport::write(const std::string& data) {
                                                              pdMS_TO_TICKS(500)) == (int)data.size();
   for (size_t offset = 0; offset < data.size();) {
     int sent = send(socket_, data.data() + offset, data.size() - offset, 0);
+    if (sent < 0 && errno == EINTR) continue;
     if (sent <= 0) return false;
     offset += sent;
   }

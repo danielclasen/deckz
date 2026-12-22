@@ -39,14 +39,18 @@ Use up to ten display characters. Letters render uppercase, digits and
 field including the optional URL is limited to 180 characters. The POST
 body for key 01 is `{"key":1,"pressed":true}`. Only plain HTTP is supported.
 No redirect following or guaranteed delivery. **Tap 01** simulates both
-edges and triggers the configured action.
+edges and triggers the configured action. While a physical key is held,
+the bridge ignores remote taps of that key. Changing modes discards
+queued webhooks from the old session. A request already in flight can
+still complete.
 
 Set **MQTT host** to a broker hostname or IPv4 address. The client uses
 anonymous TCP on port 1883. With the broker connected, a key publishes
 `DOWN` and `UP` at QoS 1 to `deckz/key/1` through `deckz/key/15`.
 Publish up to ten bytes to `deckz/label/1` to override the first label.
 An empty payload clears the override. Overrides are in RAM and leave
-the webhook intact. Retained broker messages may reapply on reconnect.
+the webhook intact. Changing brokers clears old overrides. Retained
+broker messages may reapply on reconnect.
 Separate brokers or topic changes are needed for independent decks.
 
 ```sh
@@ -239,7 +243,7 @@ of both board profiles.
 | Dark Deck | Check **Display state** and **Applied brightness**. If [sleep](#idle-dimming-and-sleep) is active, wake it with a harmless key. If the Deck has no power, stop and check [VBUS and wiring](HARDWARE.md). |
 | Ethernet node missing | Check the PoE module, switch port, link and DHCP lease. Use the lease address if mDNS does not cross subnets. |
 | Network logs fail | For Ethernet, check the API key and TCP 6053. A request to `/events` uses the web server. Check that you selected the Ethernet YAML with `api:` enabled. |
-| USB connected stays off | Verify data cable, VID:PID and the selected profile’s logs. Try **Reset USB** after checking power. |
+| USB connected stays off | Verify data cable, VID:PID and the selected profile’s logs. Try **Reset USB** after checking power. A startup failure marks the component failed. Check the first USB or worker error before restarting. |
 | Blank images | Watch **Images delivered** and **USB attachments**. Check Companion connectivity and page content. |
 | Companion disconnects | Check USB presence, the listener, routing and the firewall. The regular web UI uses a different port. |
 | Offline key | Correct the configured host or restore the Satellite link. Clear the host only when you intend to run standalone actions. |

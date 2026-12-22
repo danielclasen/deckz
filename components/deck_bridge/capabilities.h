@@ -1,20 +1,12 @@
 #pragma once
 #include "idle.h"
+#include "image.h"
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
 
 namespace deckwire {
-enum class Format { AUTO, RGB, PNG, WEBP };
-inline const char* format_name(Format f) {
-  switch (f) {
-    case Format::PNG: return "png";
-    case Format::WEBP: return "webp";
-    case Format::AUTO: return "auto";
-    default: return "rgb";
-  }
-}
-
 inline int decimal(std::string_view s, int maximum) {
   if (s.empty()) return -1;
   int value = 0;
@@ -61,7 +53,9 @@ struct Endpoint {
   bool parse(std::string_view text) {
     *this = {};
     if (text.empty() || text.size() > 180) return false;
-    for (unsigned char c : text) if (c <= 32 || c >= 127 || c == '@' || c == '#' || c == '\\') return false;
+    if (std::any_of(text.begin(), text.end(), [](unsigned char c) {
+          return c <= 32 || c >= 127 || c == '@' || c == '#' || c == '\\';
+        })) return false;
     if (text.substr(0, 6) == "tcp://") text.remove_prefix(6);
     else if (text.substr(0, 5) == "ws://") {
       websocket = true;
@@ -83,6 +77,8 @@ struct Endpoint {
 };
 
 struct Preferences {
+  void configure_device(std::string_view encoded);
+  void configure_limit(std::string_view data);
   IdleSettings idle;
   int brightness = -1, lock_level = 25, limit = 100;
   bool dim = false;
@@ -100,9 +96,9 @@ inline bool notice_url(std::string_view url) {
   url.remove_prefix(8);
   Endpoint origin;
   if (!origin.parse(url.substr(0, url.find_first_of("/?#"))) || origin.websocket) return false;
-  for (unsigned char c : url)
-    if (c <= 32 || c >= 127 || c == '@' || c == '"' || c == '\\' || c == '\'') return false;
-  return true;
+  return std::none_of(url.begin(), url.end(), [](unsigned char c) {
+    return c <= 32 || c >= 127 || c == '@' || c == '"' || c == '\\' || c == '\'';
+  });
 }
 
 inline std::string base64(std::string_view input) {

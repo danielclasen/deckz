@@ -4,32 +4,36 @@
 namespace esphome::deck_bridge {
 using namespace deckwire;
 
-bool Pipeline::start() {
-  auto* pool = static_cast<Frame*>(heap_caps_calloc(SLOT_COUNT, sizeof(Frame),
-                                                   MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!pool || !canvas_.init()) return false;
-  frames_ = new Frames(pool);
-  return xTaskCreate([](void* self) { static_cast<Pipeline*>(self)->render(); }, "deck_render",
-                     16384, this, 2, &task_) == pdPASS;
+bool Pipeline::prepare(Startup& startup) {
+  pool_.reset(static_cast<Frame*>(heap_caps_calloc(SLOT_COUNT, sizeof(Frame),
+                                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  if (!pool_ || !canvas_.init()) return false;
+  frames_.emplace(pool_.get());
+  task_ = startup.create_task<run>("deck_render", 16384, 2, this);
+  return task_ != nullptr;
 }
 
-void Pipeline::cancel(bool reset) {
+void Pipeline::cancel_pending() {
   std::lock_guard<std::mutex> g(guard_);
-  if (reset) {
-    frames_->reset();
-    failed_ = false;
-  }
-  else frames_->cancel();
+  frames_->cancel();
 }
 
-bool Pipeline::schedule(int key, std::string_view data, std::string_view id, bool paint) {
+void Pipeline::reset_session() {
   std::lock_guard<std::mutex> g(guard_);
-  if (key < 0) {
-    // Drop all old assignments. Schedule one black JPEG across the grid.
-    frames_->cancel();
-    for (unsigned i = 0; i < KEY_COUNT; ++i)
-      if (frames_->schedule(i, {}) < 0) return false;
-  } else if (frames_->schedule(key, data, id, paint) < 0) {
+  frames_->reset();
+  failed_ = false;
+}
+
+bool Pipeline::clear_grid() {
+  std::lock_guard<std::mutex> g(guard_);
+  if (!frames_->clear_grid()) return false;
+  xTaskNotifyGive(task_);
+  return true;
+}
+
+bool Pipeline::schedule(unsigned key, std::string_view data, std::string_view id, bool paint) {
+  std::lock_guard<std::mutex> g(guard_);
+  if (frames_->schedule(key, data, id, paint) < 0) {
     ++stats.misses;
     return false;
   }
@@ -40,9 +44,9 @@ bool Pipeline::schedule(int key, std::string_view data, std::string_view id, boo
   return true;
 }
 
-bool Pipeline::evict(std::string_view line) {
+bool Pipeline::evict(bool all, std::string_view ids) {
   std::lock_guard<std::mutex> g(guard_);
-  if (!frames_->evict_list(field(line, "ALL") == "1", field(line, "BITMAP_IDS"))) return false;
+  if (!frames_->evict_list(all, ids)) return false;
   stats.evictions = frames_->evictions;
   return true;
 }
@@ -63,12 +67,12 @@ void Pipeline::render() {
     auto& frame = (*frames_)[index];
     size_t size = frame.jpeg_size;
     if (!size) {
-      auto start = esp_timer_get_time();
+      auto started = esp_timer_get_time();
       size = canvas_.encode_bitmap({frame.data, frame.size});
       if (size) {
         memcpy(frame.jpeg, canvas_.image(), size);
         ++stats.decoded;
-        stats.encode_us = esp_timer_get_time() - start;
+        stats.encode_us = esp_timer_get_time() - started;
         stats.encode_total_us += stats.encode_us.load();
       }
     }

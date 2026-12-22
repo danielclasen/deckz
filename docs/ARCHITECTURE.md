@@ -9,6 +9,19 @@ Stream Deck <-> USB worker -> key snapshots -> network worker <-> Companion
 
 ## Component boundaries
 
+ESPHome copies source files directly inside this external component.
+Keep the C++ sources and headers together under `components/deck_bridge/`.
+Moving a header into a subdirectory leaves it out of both generated
+builds. The separate `deckz_webp/` directory works because the component
+registers it explicitly with ESP-IDF.
+
+During setup, `Startup` keeps each new task waiting for its first
+notification. The USB host starts with its root port disabled. Once the
+queues, encoders, image pool, transfers and client are ready, setup
+enables the root port and releases the tasks. If a step fails, the
+component rolls back the waiting tasks and reports failure to ESPHome.
+This controls USB enumeration. Physical VBUS power depends on the board.
+
 * `deckz.yaml` selects Wi-Fi and `deckz-eth.yaml` selects the Waveshare
   W5500 profile. Both use the same S3 memory and USB settings. The
   Ethernet profile uses an interrupt pin and a 20 MHz SPI clock. Network
@@ -25,9 +38,17 @@ Stream Deck <-> USB worker -> key snapshots -> network worker <-> Companion
   notifications when idle. HTTP has its own queue. Check **Input drops**
   after bursts. Do not rely on the bridge for safety-critical actions.
 * Companion key indices are zero-based. Web labels, MQTT topics and POST
-  bodies use one-based numbers. Configuration slots 0–14 store keys and
-  15–20 store the Satellite endpoint, MQTT host, format, preview switch,
-  virtual surface switch and firmware notice URL.
+  bodies use one-based numbers. The shared YAML calls named settings on
+  `DeckBridge`. A successful `tap` or `navigate` queues a command for the
+  network worker. Locks, held physical keys and session changes can still
+  block the action.
+* `standalone.cpp` interprets saved labels and webhook URLs, handles MQTT
+  and posts HTTP actions. The network worker reserves all input for a
+  configured Companion host, including during an outage. A session number
+  discards old queued taps and webhook requests when routing changes.
+* `image.h` defines image sizes, formats and rotation. `pinpad.h` shares
+  one keypad layout between physical input and rendering. The codecs
+  and renderer can work independently of the Satellite parser.
 * `transport.cpp` supports IPv4 TCP with TCP_NODELAY and a WebSocket
   client with a 128 KiB PSRAM receive ring. `framing.h` joins fragmented
   lines, with a limit of 25,600 bytes. Overflow closes the session.

@@ -1,6 +1,7 @@
 #pragma once
 #include "capabilities.h"
 #include "frames.h"
+#include "pinpad.h"
 #include <string>
 #include <string_view>
 #include <cstdint>
@@ -9,8 +10,6 @@
 #include <cstring>
 
 namespace deckwire {
-constexpr unsigned PIXELS = 72 * 72;
-constexpr unsigned RAW = PIXELS * 3;
 constexpr unsigned MAX_LINE = MAX_BITMAP + 1024;
 
 // Legacy 5x3 grid as supported by Companion's Satellite TCP service.
@@ -56,53 +55,37 @@ inline int key(std::string_view line) {
   }
   return k < 15 ? k : -1;
 }
-inline void rotate(uint8_t* rgb) {
-  for (unsigned i = 0; i < PIXELS / 2; i++)
-    for (unsigned c = 0; c < 3; c++) std::swap(rgb[i * 3 + c], rgb[(PIXELS - i - 1) * 3 + c]);
+inline bool update_pad(PinPad& pad, std::string_view message) {
+  auto flag = field(message, "LOCKED");
+  if (flag != "1" && flag != "0") return false;
+  auto angle = field(message, "ROTATION");
+  int degrees = 0;
+  if (angle == "90") degrees = 90;
+  else if (angle == "-90") degrees = -90;
+  else if (angle == "180") degrees = 180;
+  else if (!angle.empty() && angle != "0") return false;
+  auto count = field(message, "CHARACTER_COUNT");
+  if (count.empty()) return false;
+  unsigned n = 0;
+  for (char c : count) {
+    if (c < '0' || c > '9') return false;
+    n = n * 10 + (c - '0');
+    if (n > 8) n = 8;
+  }
+  pad.locked = flag == "1";
+  pad.dots = pad.locked ? n : 0;
+  pad.rotation = pad.locked ? degrees : 0;
+  return true;
 }
-// Companion owns the PIN. Store only its display state and a bounded dot count.
-struct PinPad {
-  static constexpr int BLANK = -1, STATUS = -2;
-  bool locked = false;
-  unsigned dots = 0;
-  int rotation = 0;
 
-  // The input map and the artwork must always agree, including in portrait.
-  int symbol(int key_index) const {
-    if (key_index < 0 || key_index >= 15) return BLANK;
-    constexpr int landscape[] = {BLANK, 7, 8, 9, BLANK, STATUS, 4, 5, 6, 0, BLANK, 1, 2, 3, BLANK};
-    constexpr int portrait[] = {BLANK, STATUS, BLANK, 7, 8, 9, 4, 5, 6, 1, 2, 3, BLANK, 0, BLANK};
-    const int x = key_index % 5, y = key_index / 5;
-    switch (rotation) {
-      case 90: return portrait[x * 3 + 2 - y];
-      case -90: return portrait[(4 - x) * 3 + y];
-      case 180: return landscape[14 - key_index];
-      default: return landscape[key_index];
-    }
-  }
-
-  bool update(std::string_view message) {
-    auto flag = field(message, "LOCKED");
-    if (flag != "1" && flag != "0") return false;
-    auto angle = field(message, "ROTATION");
-    int degrees = 0;
-    if (angle == "90") degrees = 90;
-    else if (angle == "-90") degrees = -90;
-    else if (angle == "180") degrees = 180;
-    else if (!angle.empty() && angle != "0") return false;
-    auto count = field(message, "CHARACTER_COUNT");
-    if (count.empty()) return false;
-    unsigned n = 0;
-    for (char c : count) {
-      if (c < '0' || c > '9') return false;
-      n = n * 10 + (c - '0');
-      if (n > 8) n = 8;
-    }
-    locked = flag == "1";
-    dots = locked ? n : 0;
-    rotation = locked ? degrees : 0;
-    return true;
-  }
+// Arguments point into the current wire line and live only for the callback.
+struct Control {
+  enum class Kind { Brightness, DeviceConfig, Limit, Clear, Evict, EvictAll };
+  explicit Control(Kind type, std::string_view value = {}, int brightness = -1)
+      : kind(type), data(value), level(brightness) {}
+  Kind kind;
+  std::string_view data;
+  int level;
 };
 
 struct Protocol {
@@ -148,8 +131,8 @@ struct Protocol {
     return !registered && now - opened >= 6000;
   }
 
-  template <class Send, class Bitmap, class Control>
-  bool line(std::string_view s, Send send, Bitmap bitmap, Control control) {
+  template <class Send, class Bitmap, class OnControl>
+  bool line(std::string_view s, Send send, Bitmap bitmap, OnControl control) {
     if (s.size() > MAX_LINE) return false;
     if (!s.empty() && s.back() == '\r') s.remove_suffix(1);
     auto cmd = s.substr(0, s.find(' '));
@@ -177,15 +160,21 @@ struct Protocol {
     // Cache operations belong to the socket, not to an individual device.
     if (cmd == "BITMAP-CACHE" && cache_pending) {
       cache_pending = false;
-      cached = s.substr(0, 15) == "BITMAP-CACHE OK" &&
+      const auto reply = s.size() > cmd.size() ? s.substr(cmd.size() + 1) : std::string_view{};
+      const auto status = reply.substr(0, reply.find(' '));
+      cached = status == "OK" &&
                decimal(field(s, "BYTES"), CACHE_BUDGET) == static_cast<int>(CACHE_BUDGET);
-      if (!cached && s.substr(0, 18) != "BITMAP-CACHE ERROR") {
+      if (!cached && status != "ERROR") {
         preview = false;
         return false;
       }
       return true;
     }
-    if (cmd == "BITMAP-EVICT" && cached) return control(cmd, s);
+    using Kind = Control::Kind;
+    if (cmd == "BITMAP-EVICT" && cached) {
+      if (field(s, "ALL") == "1") return control(Control{Kind::EvictAll});
+      return control(Control{Kind::Evict, field(s, "BITMAP_IDS")});
+    }
     if (field(s, "DEVICEID") != id) return true;
     if (cmd == "ADD-DEVICE") {
       registered = requested && s.substr(0, 14) == "ADD-DEVICE OK ";
@@ -196,13 +185,18 @@ struct Protocol {
     // bitmaps and clears must never overwrite a local PIN keypad.
     if (cmd == "LOCKED-STATE") {
       bool was_locked = pad.locked;
-      if (!pad.update(s)) return false;
+      if (!update_pad(pad, s)) return false;
       if (was_locked != pad.locked) normal_down = 0;
       return true;
     }
-    if (cmd == "BRIGHTNESS" || cmd == "VARIABLE-VALUE" || cmd == "DEVICE-CONFIG")
-      return control(cmd, s);
-    if (cmd == "KEYS-CLEAR" && !pad.locked) return bitmap(-1, {}, {}, true);
+    if (cmd == "BRIGHTNESS") {
+      int level = decimal(field(s, "VALUE"), 100);
+      return level < 0 || control(Control{Kind::Brightness, {}, level});
+    }
+    if (cmd == "VARIABLE-VALUE" && field(s, "VARIABLE") == "limit")
+      return control(Control{Kind::Limit, field(s, "VALUE")});
+    if (cmd == "DEVICE-CONFIG") return control(Control{Kind::DeviceConfig, field(s, "CONFIG")});
+    if (cmd == "KEYS-CLEAR" && !pad.locked) return control(Control{Kind::Clear});
     if (cmd == "KEY-STATE") {
       int k = key(s);
       auto data = field(s, "BITMAP");

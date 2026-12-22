@@ -1,4 +1,5 @@
 #pragma once
+#include "image.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -8,12 +9,9 @@ namespace deckwire {
 
 // A slot holds both a wire image and the rotated JPEG. This allows exact
 // local comparisons and makes the actual cache cost independent of artwork.
-constexpr size_t MAX_BITMAP = 24576;
-constexpr size_t MAX_JPEG = 16384;
 // Keep two complete 15-key pages plus some changing gauges after the
 // server has charged the full slot cost. The tested boards have 8 MiB.
 constexpr unsigned SLOT_COUNT = 88;
-constexpr unsigned KEY_COUNT = 15;
 // Companion assumes 4 bytes/pixel until it receives BITMAP-COST. Leave
 // room for 15 queued images, a render in progress and an incoming replacement.
 constexpr unsigned CACHE_BUDGET = (SLOT_COUNT - KEY_COUNT - 2) * 72 * 72 * 4;
@@ -61,10 +59,10 @@ class Frames {
   unsigned hits = 0, reused = 0, replaced = 0, evictions = 0;
   static bool valid_id(std::string_view id) {
     if (id.empty() || id.size() > 32) return false;
-    for (char c : id)
-      if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
-          !(c >= '0' && c <= '9') && c != '-' && c != '_') return false;
-    return true;
+    return std::all_of(id.begin(), id.end(), [](char c) {
+      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+             (c >= '0' && c <= '9') || c == '-' || c == '_';
+    });
   }
   void cancel() {
     for (unsigned i = 0; i < SLOT_COUNT; ++i) frames_[i].pending = 0;
@@ -105,7 +103,7 @@ class Frames {
     int slot = -1, local = -1, spare = -1;
     const bool reference = !id.empty() && data.empty();
     for (unsigned i = 0; i < SLOT_COUNT; ++i) {
-      Frame& f = frames_[i];
+      const Frame& f = frames_[i];
       if (f.valid && !id.empty() && id == f.id) {
         if (!reference && (f.size != data.size() || memcmp(f.data, data.data(), data.size()))) return MISS;
         slot = i;
@@ -149,6 +147,15 @@ class Frames {
       frame.pending |= bit;
     }
     return slot;
+  }
+  // Drop outstanding assignments, then fan a single black JPEG out to
+  // all keys. A later assignment can still replace any individual key.
+  bool clear_grid() {
+    cancel();
+    int slot = schedule(0, {});
+    if (slot < 0) return false;
+    frames_[slot].pending = (1u << KEY_COUNT) - 1;
+    return true;
   }
   int next() {
     for (unsigned n = 0; n < SLOT_COUNT; ++n) {

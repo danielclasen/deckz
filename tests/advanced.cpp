@@ -1,12 +1,39 @@
+#include "capabilities.h"
+#include "diagnostics.h"
+#include "image.h"
+#include "frames.h"
 #include "framing.h"
 #include <cassert>
 #include <iostream>
+#include <optional>
 #include <vector>
 
 using namespace deckwire;
 
 namespace {
+void check_diagnostics() {
+  esphome::deck_bridge::Diagnostics d;
+  assert(d.session() == "offline");
+  d.report_link(-1, Format::RGB, false);
+  assert(d.session() == "legacy");
+  d.report_link(0, Format::WEBP, true);
+  assert(d.session() == "1.0" && d.preview && d.format == Format::WEBP);
+  d.clear_at = UINT32_MAX - 100;
+  d.record_delay(5, UINT32_MAX);
+  d.record_delay(5, 3);
+  assert(d.key_wait_us == 6);
+  d.mark_page(9, d.page_usb_us);
+  d.mark_page(5000000, d.page_usb_us);
+  assert(d.page_usb_us == 110);
+  d.clear_session();
+  assert(!d.preview && !d.registered && !d.clear_at && d.format == Format::AUTO);
+  assert(d.key_wait_us == 6 && d.page_usb_us == 110);
+}
+
 void check_preferences() {
+  assert(parse_format("Auto") == Format::AUTO && parse_format("RGB") == Format::RGB);
+  assert(parse_format("PNG") == Format::PNG && parse_format("WebP") == Format::WEBP);
+  assert(!parse_format("") && !parse_format("webp") && !parse_format("jpeg"));
   assert(choose_format("rgb,png,webp", Format::AUTO) == Format::WEBP);
   assert(choose_format("rgb,png", Format::AUTO) == Format::PNG);
   assert(choose_format("rgb,png", Format::WEBP) == Format::RGB);
@@ -55,7 +82,7 @@ void check_presence() {
 }
 
 void check_framing() {
-  char data[MAX_LINE];
+  char data[MAX_LINE]{};
   for (unsigned step : {1u, 3u, 41u, 1024u, 1536u, 32768u}) {
     Lines receiver{data};
     std::string full(MAX_LINE, 'x');
@@ -80,18 +107,18 @@ struct Fixture {
   std::vector<std::string> out;
   std::vector<Frame> pool{SLOT_COUNT};
   Frames cache{pool.data()};
-  std::string command;
+  std::optional<Control::Kind> command;
   bool receive(std::string_view line) {
     return p.line(line,
         [&](const std::string& msg) { out.push_back(msg); return true; },
         [&](int key, std::string_view data, std::string_view id, bool paint) {
-          if (key < 0) { cache.cancel(); return true; }
           return cache.schedule(key, data, id, paint) >= 0;
         },
-        [&](auto cmd, auto s) {
-          command = cmd;
-          if (cmd == "BITMAP-EVICT")
-            return cache.evict_list(field(s, "ALL") == "1", field(s, "BITMAP_IDS"));
+        [&](const Control& event) {
+          command = event.kind;
+          if (event.kind == Control::Kind::Clear) return cache.clear_grid();
+          if (event.kind == Control::Kind::EvictAll || event.kind == Control::Kind::Evict)
+            return cache.evict_list(event.kind == Control::Kind::EvictAll, event.data);
           return true;
         });
   }
@@ -113,10 +140,10 @@ void check_handshake() {
     assert(f.receive("ADD-DEVICE OK DEVICEID=\"deck\" \r"));
     assert(f.p.navigate(true) == "CHANGE-PAGE DEVICEID=deck DIRECTION=1\n");
     assert(f.p.navigate(false) == "CHANGE-PAGE DEVICEID=deck DIRECTION=0\n");
-    assert(f.receive("BRIGHTNESS DEVICEID=other VALUE=51") && f.command.empty());
-    assert(f.receive("BRIGHTNESS DEVICEID=deck VALUE=0") && f.command == "BRIGHTNESS");
-    assert(f.receive("DEVICE-CONFIG DEVICEID=deck CONFIG=e30=") && f.command == "DEVICE-CONFIG");
-    assert(f.receive("VARIABLE-VALUE DEVICEID=deck VARIABLE=limit VALUE=NTA=") && f.command == "VARIABLE-VALUE");
+    assert(f.receive("BRIGHTNESS DEVICEID=other VALUE=51") && !f.command);
+    assert(f.receive("BRIGHTNESS DEVICEID=deck VALUE=0") && f.command == Control::Kind::Brightness);
+    assert(f.receive("DEVICE-CONFIG DEVICEID=deck CONFIG=e30=") && f.command == Control::Kind::DeviceConfig);
+    assert(f.receive("VARIABLE-VALUE DEVICEID=deck VARIABLE=limit VALUE=NTA=") && f.command == Control::Kind::Limit);
   }
   for (auto v : {"1.9.9", "1.1", "garbage", "2.0.0", "1.17.", "1.17..1", "1.17.x"}) {
     Fixture f;
@@ -138,6 +165,15 @@ void check_handshake() {
   assert(f.receive("BEGIN ApiVersion=1.17.0") && f.receive("CAPS BITMAP_CACHE=1"));
   assert(!f.receive("BITMAP-CACHE OK BYTES=4") && !f.p.preview);
   assert(!f.receive("PING " + std::string(512, 'a')));
+  f.p.reset();
+  f.p.preview = true;
+  assert(f.receive("BEGIN ApiVersion=1.17.0") && f.receive("CAPS BITMAP_CACHE=1"));
+  assert(!f.receive("BITMAP-CACHE OKAY BYTES=" + std::to_string(CACHE_BUDGET)));
+  assert(!f.p.cached);
+  f.p.reset();
+  f.p.preview = true;
+  assert(f.receive("BEGIN ApiVersion=1.17.0") && f.receive("CAPS BITMAP_CACHE=1"));
+  assert(!f.receive("BITMAP-CACHE"));
 }
 
 void check_cache_protocol() {
@@ -162,7 +198,21 @@ void check_cache_protocol() {
   assert(f.receive(prefix + bitmap + "BITMAP_ID=y") && f.cache.next() < 0);
   assert(f.receive(prefix + id) && f.cache.next() < 0);
   assert(f.receive("LOCKED-STATE DEVICEID=deck LOCKED=0 CHARACTER_COUNT=0"));
-  assert(f.receive(prefix + "BITMAP_ID=y") && f.cache.next() >= 0);
+  assert(f.receive(prefix + "BITMAP_ID=y"));
+  int encoding = f.cache.next();
+  assert(encoding >= 0 && f.receive("KEYS-CLEAR DEVICEID=deck"));
+  assert(!f.cache.finish(encoding, 200));  // late completion must not repaint
+  assert(f.receive(prefix + "BITMAP_ID=y"));
+  int ready = f.cache.next();
+  assert(ready >= 0);
+  uint16_t blanks = 0, artwork = 0;
+  while (ready >= 0) {
+    auto mask = f.cache.finish(ready, 200);
+    if (f.pool[ready].size) artwork |= mask;
+    else blanks |= mask;
+    ready = f.cache.next();
+  }
+  assert(artwork == 4 && blanks == 0x7ffb);
   assert(f.receive("BITMAP-EVICT BITMAP_IDS=\"abCde123_456-789\""));
   assert(!f.receive(prefix + id));
   assert(f.receive("BITMAP-EVICT ALL=1") && !f.receive(prefix + "BITMAP_ID=y"));
@@ -227,6 +277,7 @@ void check_frames() {
 }  // namespace
 
 int main() {
+  check_diagnostics();
   check_preferences();
   check_presence();
   check_framing();

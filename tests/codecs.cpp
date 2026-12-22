@@ -1,4 +1,5 @@
 #include "codecs.h"
+#include "capabilities.h"
 #include <webp/encode.h>
 #include <cassert>
 #include <cstring>

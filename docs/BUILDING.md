@@ -146,7 +146,7 @@ tools/check config deckz-eth.yaml
 tools/check compile deckz-eth.yaml
 ```
 
-Native tests use a C11 and C++17 compiler, pkg-config, libpng and libwebp
+Native and compile checks use a C11 and C++17 compiler, pkg-config, libpng and libwebp
 development headers. They simulate the idle clock, brightness ramps and
 all physical key combinations on a dimmed or sleeping display.
 On Debian or Ubuntu, install the dependencies with
@@ -154,8 +154,13 @@ On Debian or Ubuntu, install the dependencies with
 The config and compile checks need ESPHome
 on PATH and generate disposable credentials in a temporary directory.
 The config checks verify the expanded network selection, USB settings,
-key count and W5500 wiring. They never flash a device. CI builds both
-profiles and publishes no binaries.
+key bindings and W5500 wiring. After each firmware build,
+the host compiles the worker tests with the same ArduinoJson and mbedTLS
+sources. The tests drive the real bridge code with a simulated clock,
+USB transfers, JPEG encoder and network I/O. They exercise disconnects,
+page changes, locking, sleep and input routing without any live services.
+These checks never flash a device. CI builds both profiles and publishes
+no binaries.
 
 ## Satellite preview test
 

@@ -13,6 +13,8 @@ class Transport {
   bool active() const { return socket_ >= 0 || ws_; }
   bool ready() const { return socket_ >= 0 || (ws_ && esp_websocket_client_is_connected(ws_)); }
   bool write(const std::string& data);
+  // Both transports read without waiting. A positive count is bytes copied,
+  // zero means try again later, and a negative result ends this session.
   int read(char* buffer, size_t capacity);
 
  private:

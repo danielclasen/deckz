@@ -118,13 +118,13 @@ sensor:
     name: Minimum internal heap
     entity_category: diagnostic
     unit_of_measurement: "B"
-    lambda: return id(bridge).diagnostics().free_internal.load();
+    lambda: return id(bridge).diagnostics().min_free_internal.load();
     update_interval: 5s
   - platform: template
     name: Minimum PSRAM
     entity_category: diagnostic
     unit_of_measurement: "B"
-    lambda: return id(bridge).diagnostics().free_external.load();
+    lambda: return id(bridge).diagnostics().min_free_external.load();
     update_interval: 5s
   - platform: template
     name: Minimum network stack
@@ -187,7 +187,7 @@ select:
     optimistic: true
     restore_value: true
     on_value:
-      - lambda: id(bridge).configure(17, std::string(x));
+      - lambda: id(bridge).set_bitmap_format(std::string(x));
 switch:
   - platform: template
     name: Satellite bitmap cache preview
@@ -195,18 +195,18 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
     on_turn_on:
-      - lambda: id(bridge).configure(18, "1");
+      - lambda: id(bridge).set_cache_preview(true);
     on_turn_off:
-      - lambda: id(bridge).configure(18, "0");
+      - lambda: id(bridge).set_cache_preview(false);
   - platform: template
     name: Keep surface without USB
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
     on_turn_on:
-      - lambda: id(bridge).configure(19, "1");
+      - lambda: id(bridge).set_keep_online(true);
     on_turn_off:
-      - lambda: id(bridge).configure(19, "0");
+      - lambda: id(bridge).set_keep_online(false);
 button:
   - platform: template
     name: Previous Companion page
@@ -291,7 +291,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(0, x);
+      - lambda: id(bridge).set_key(0, x);
   - platform: template
     name: Key 02
     id: setting_1
@@ -300,7 +300,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(1, x);
+      - lambda: id(bridge).set_key(1, x);
   - platform: template
     name: Key 03
     id: setting_2
@@ -309,7 +309,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(2, x);
+      - lambda: id(bridge).set_key(2, x);
   - platform: template
     name: Key 04
     id: setting_3
@@ -318,7 +318,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(3, x);
+      - lambda: id(bridge).set_key(3, x);
   - platform: template
     name: Key 05
     id: setting_4
@@ -327,7 +327,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(4, x);
+      - lambda: id(bridge).set_key(4, x);
   - platform: template
     name: Key 06
     id: setting_5
@@ -336,7 +336,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(5, x);
+      - lambda: id(bridge).set_key(5, x);
   - platform: template
     name: Key 07
     id: setting_6
@@ -345,7 +345,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(6, x);
+      - lambda: id(bridge).set_key(6, x);
   - platform: template
     name: Key 08
     id: setting_7
@@ -354,7 +354,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(7, x);
+      - lambda: id(bridge).set_key(7, x);
   - platform: template
     name: Key 09
     id: setting_8
@@ -363,7 +363,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(8, x);
+      - lambda: id(bridge).set_key(8, x);
   - platform: template
     name: Key 10
     id: setting_9
@@ -372,7 +372,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(9, x);
+      - lambda: id(bridge).set_key(9, x);
   - platform: template
     name: Key 11
     id: setting_10
@@ -381,7 +381,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(10, x);
+      - lambda: id(bridge).set_key(10, x);
   - platform: template
     name: Key 12
     id: setting_11
@@ -390,7 +390,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(11, x);
+      - lambda: id(bridge).set_key(11, x);
   - platform: template
     name: Key 13
     id: setting_12
@@ -399,7 +399,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(12, x);
+      - lambda: id(bridge).set_key(12, x);
   - platform: template
     name: Key 14
     id: setting_13
@@ -408,7 +408,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(13, x);
+      - lambda: id(bridge).set_key(13, x);
   - platform: template
     name: Key 15
     id: setting_14
@@ -417,7 +417,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(14, x);
+      - lambda: id(bridge).set_key(14, x);
   - platform: template
     name: Companion host
     id: setting_15
@@ -426,7 +426,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(15, x);
+      - lambda: id(bridge).set_companion_host(x);
   - platform: template
     name: MQTT host
     id: setting_16
@@ -435,7 +435,7 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(16, x);
+      - lambda: id(bridge).set_mqtt_host(x);
   - platform: template
     name: Firmware notice URL
     id: setting_20
@@ -445,4 +445,4 @@ text:
     restore_value: true
     max_length: 180
     on_value:
-      - lambda: id(bridge).configure(20, x);
+      - lambda: id(bridge).set_notice_url(x);

@@ -1,8 +1,32 @@
 #pragma once
-#include "satellite.h"
+#include "image.h"
+#include <cstdlib>
+#include <cstring>
 #include <algorithm>
 
 namespace deckwire {
+// Companion owns the PIN. Store only its display state and a bounded dot count.
+struct PinPad {
+  static constexpr int BLANK = -1, STATUS = -2;
+  bool locked = false;
+  unsigned dots = 0;
+  int rotation = 0;
+
+  // The input map and the artwork must always agree, including in portrait.
+  int symbol(int key_index) const {
+    if (key_index < 0 || key_index >= 15) return BLANK;
+    constexpr int landscape[] = {BLANK, 7, 8, 9, BLANK, STATUS, 4, 5, 6, 0, BLANK, 1, 2, 3, BLANK};
+    constexpr int portrait[] = {BLANK, STATUS, BLANK, 7, 8, 9, 4, 5, 6, 1, 2, 3, BLANK, 0, BLANK};
+    const int x = key_index % 5, y = key_index / 5;
+    switch (rotation) {
+      case 90: return portrait[x * 3 + 2 - y];
+      case -90: return portrait[(4 - x) * 3 + y];
+      case 180: return landscape[14 - key_index];
+      default: return landscape[key_index];
+    }
+  }
+};
+
 // Draw into the same RGB buffer as Satellite bitmaps. Canvas applies the
 // Deck's fixed mounting correction after this optional surface rotation.
 inline void draw_pin_key(uint8_t* rgb, const PinPad& pad, int index) {

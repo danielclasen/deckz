@@ -1,25 +1,37 @@
 #include "render.h"
 #include "pinpad.h"
 #include "codecs.h"
-#include "deck_bridge.h"
+#include "workers.h"
 #include "esp_jpeg_enc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include <algorithm>
 namespace esphome::deck_bridge {
 using namespace deckwire;
+Canvas::~Canvas() {
+  if (encoder) jpeg_enc_close(encoder);
+  heap_caps_free(rgb);
+}
 bool Canvas::init() {
-  rgb = (uint8_t*)heap_caps_aligned_alloc(16, RAW, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  jpg = (uint8_t*)heap_caps_aligned_alloc(16, 16384, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  packed = (uint8_t*)heap_caps_malloc(MAX_BITMAP * 3 / 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!rgb || !jpg || !packed) return false;
+  static_assert(RAW % 16 == 0 && MAX_JPEG % 16 == 0);
+  rgb = static_cast<uint8_t*>(heap_caps_aligned_alloc(16, RAW + MAX_JPEG + MAX_BITMAP * 3 / 4,
+                                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!rgb) return false;
   jpeg_enc_config_t cfg = DEFAULT_JPEG_ENC_CONFIG();
   cfg.width = 72;
   cfg.height = 72;
   cfg.src_type = JPEG_PIXEL_FORMAT_RGB888;
   cfg.subsampling = JPEG_SUBSAMPLE_420;
   cfg.quality = 87;
-  return jpeg_enc_open(&cfg, &encoder) == JPEG_ERR_OK;
+  if (jpeg_enc_open(&cfg, &encoder) != JPEG_ERR_OK) {
+    encoder = nullptr;
+    heap_caps_free(rgb);
+    rgb = nullptr;
+    return false;
+  }
+  jpg = rgb + RAW;
+  packed = jpg + MAX_JPEG;
+  return true;
 }
 size_t Canvas::encode() {
   rotate(rgb);
@@ -51,15 +63,11 @@ size_t Canvas::encode_bitmap(std::string_view encoded) {
   }
   return encode();
 }
-bool Canvas::bitmap(int key, std::string_view encoded) {
-  size_t n = encode_bitmap(encoded);
-  return n && store_image(key, jpg, n);
-}
 void Canvas::offline() {
   // Overwrite every cached button so a USB reattach can't replay stale controls.
   auto n = encode_bitmap({});
-  if (n) for (int i = 0; i < 15; ++i) store_image(i, jpg, n);
-  tile(7, "OFFLINE", false);
+  if (n) for (unsigned i = 0; i < KEY_COUNT; ++i) store_image(i, jpg, n);
+  tile(KEY_COUNT / 2, "OFFLINE", false);
 }
 void Canvas::pin_key(int key, const PinPad& pad) {
   draw_pin_key(rgb, pad, key);
@@ -71,8 +79,7 @@ static constexpr const char* glyphs[] = {
     "25755", "65656", "34443", "65556", "74647", "74644", "34553", "55755", "72227", "11152",
     "55655", "44447", "57755", "57775", "75557", "75744", "75573", "65655", "34716", "72222",
     "55557", "55552", "55775", "55255", "55222", "71247", "00700", "00002", "02720", "00000"};
-void Canvas::tile(int key, const std::string& config, bool down) {
-  std::string label = config.substr(0, config.find('|'));
+void Canvas::tile(int key, std::string label, bool down) {
   if (label.empty()) label = std::to_string(key + 1);
   if (label.size() > 10) label.resize(10);
   auto pixel = [&](int x, int y, unsigned c) {
@@ -94,7 +101,7 @@ void Canvas::tile(int key, const std::string& config, bool down) {
     for (int i = 0; i < n; i++) {
       char c = label[row * 5 + i];
       if (c >= 'a' && c <= 'z') c -= 32;
-      auto pos = strchr("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-.+", c);
+      const char* pos = strchr("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-.+", c);
       int idx = pos ? int(39 - strlen(pos)) : 39;
       for (int y = 0; y < 5 * scale; y++)
         for (int x = 0; x < 3 * scale; x++)

@@ -1,3 +1,4 @@
+#include "idle.h"
 #include "satellite.h"
 #include <cassert>
 #include <iostream>
@@ -15,7 +16,7 @@ struct Surface {
 
   Surface() {
     link.registered = true;
-    display.reset(0);
+    display.restart(0);
     assert(display.tick(0, 100, cfg) == 100);
   }
   void keys(uint64_t now, uint16_t mask) {
@@ -95,7 +96,7 @@ void pin_wake() {
   s.link.pad.locked = true;
   s.display.tick(300000, 25, s.cfg);
   s.keys(300010, 2);
-  s.display.reset(300011);
+  s.display.restart(300011);
   s.keys(300020, 0);
   assert(s.events.empty() && s.link.pad.locked);
   s.keys(300030, 2);
@@ -108,9 +109,10 @@ void all_key_masks() {
   cfg.fade_ms = 0;
   for (uint16_t mask = 1; mask < (1u << 15); ++mask) {
     IdleDisplay d;
-    d.reset(0);
+    d.restart(0);
     assert(d.tick(120000, 100, cfg) == 15);
     assert(d.physical(mask, 120001, true) == mask);
+    for (unsigned k = 0; k < KEY_COUNT; ++k) assert(d.held(k) == bool(mask & (1u << k)));
     assert(d.physical(0, 120002, true) == mask);
     assert(d.tick(420002, 100, cfg) == 0);
     assert(d.physical(mask, 420003, true) == 0);

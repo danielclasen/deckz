@@ -1,28 +1,54 @@
 """Check ESPHome's expanded config against the physical board wiring."""
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import yaml
 
 
+def check_controls(config):
+    def binding(entity, trigger, call):
+        body = entity[trigger][0]["then"][0]["lambda"]
+        assert body == f"id(bridge).{call};", entity["name"]
+
+    buttons = {b["name"]: b for b in config["button"]}
+    texts = {t["name"]: t for t in config["text"]}
+    for i in range(15):
+        binding(buttons[f"Tap {i + 1:02}"], "on_press", f"tap({i})")
+        binding(texts[f"Key {i + 1:02}"], "on_value", f"set_key({i}, x)")
+    binding(buttons["Previous Companion page"], "on_press", "navigate(false)")
+    binding(buttons["Next Companion page"], "on_press", "navigate(true)")
+    binding(texts["Companion host"], "on_value", "set_companion_host(x)")
+    binding(texts["MQTT host"], "on_value", "set_mqtt_host(x)")
+    binding(texts["Firmware notice URL"], "on_value", "set_notice_url(x)")
+    controls = {item["name"]: item for item in config["switch"]}
+    for name, setter in (
+        ("Satellite bitmap cache preview", "set_cache_preview"),
+        ("Keep surface without USB", "set_keep_online"),
+    ):
+        assert controls[name]["restore_mode"] == "RESTORE_DEFAULT_OFF"
+        binding(controls[name], "on_turn_on", f"{setter}(true)")
+        binding(controls[name], "on_turn_off", f"{setter}(false)")
+    formats = next(item for item in config["select"] if item["name"] == "Satellite bitmap format")
+    assert formats["options"] == ["Auto", "RGB", "PNG", "WebP"]
+    assert formats["initial_option"] == "Auto"
+    binding(formats, "on_value", "set_bitmap_format(std::string(x))")
+
+
 def check_shared(config):
-    assert config["esp32"]["framework"]["sdkconfig_options"]["CONFIG_USB_HOST_HW_BUFFER_BIAS_IN"] == "y"
+    assert (
+        config["esp32"]["framework"]["sdkconfig_options"]["CONFIG_USB_HOST_HW_BUFFER_BIAS_IN"]
+        == "y"
+    )
     assert config["psram"]["mode"] == "octal"
     assert config["logger"]["hardware_uart"] == "UART0"
     assert config["deck_bridge"]["id"] == "bridge"
     assert config["web_server"]["auth"]["type"] == "digest"
     assert "Display state" in {item.get("name") for item in config["text_sensor"]}
-    controls = {item["name"]: item for item in config["switch"]}
-    for name in ("Satellite bitmap cache preview", "Keep surface without USB"):
-        assert controls[name]["restore_mode"] == "RESTORE_DEFAULT_OFF"
-    formats = next(item for item in config["select"] if item["name"] == "Satellite bitmap format")
-    assert formats["options"] == ["Auto", "RGB", "PNG", "WebP"]
-    assert formats["initial_option"] == "Auto"
-    assert {"Companion locked", "Bitmap cache active"} <= {item["name"] for item in config["binary_sensor"]}
-    assert [b["name"] for b in config["button"] if b["name"].startswith("Tap ")] == [
-        f"Tap {n:02}" for n in range(1, 16)
-    ]
+    assert {"Companion locked", "Bitmap cache active"} <= {
+        item["name"] for item in config["binary_sensor"]
+    }
+    check_controls(config)
 
 
 def check_ethernet(config):

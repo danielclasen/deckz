@@ -5,21 +5,19 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 case "${1:-native}" in
   native)
-    cc -std=c11 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/protocol.c -o "$tmp/protocol"
-    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/satellite.cpp -o "$tmp/satellite"
-    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/advanced.cpp -o "$tmp/advanced"
-    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/idle.cpp -o "$tmp/idle"
-    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/codecs.cpp \
-        $(pkg-config --cflags --libs libwebp libpng) -o "$tmp/codecs"
+    cc -std=c11 -UNDEBUG -Wall -Wextra -Werror -Icomponents/deck_bridge tests/protocol.c -o "$tmp/protocol"
     "$tmp/protocol"
-    "$tmp/satellite"
-    "$tmp/advanced"
-    "$tmp/idle"
-    "$tmp/codecs"
+    for test in satellite advanced idle codecs; do
+      # pkg-config emits individual compiler and linker arguments.
+      # shellcheck disable=SC2046
+      c++ -std=c++17 -UNDEBUG -Wall -Wextra -Werror -Icomponents/deck_bridge "tests/$test.cpp" \
+          $(pkg-config --cflags --libs libwebp libpng) -o "$tmp/$test"
+      "$tmp/$test"
+    done
     ;;
   preview)
     test -d "${2:-}/satellite-protocol/lib" || { echo "Provide a pinned Companion checkout" >&2; exit 2; }
-    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/preview.cpp -o "$tmp/preview"
+    c++ -std=c++17 -UNDEBUG -Wall -Wextra -Werror -Icomponents/deck_bridge tests/preview.cpp -o "$tmp/preview"
     node tests/companion.mjs "$2" "$tmp/preview"
     ;;
   config|compile)
@@ -28,6 +26,7 @@ case "${1:-native}" in
       deckz.yaml|deckz-eth.yaml) ;;
       *) echo "Unknown configuration: $target" >&2; exit 2 ;;
     esac
+    root=$PWD
     cp -R boards components packages tests/profiles.py "$target" "$tmp/"
     cd "$tmp"
     python3 - "$target" <<'PY'
@@ -50,6 +49,8 @@ PY
         python3 profiles.py "$target" expanded.yaml
     else
         esphome compile "$target"
+        cd "$root"
+        sh tests/workers/check "$tmp/.esphome/build/${target%.yaml}" "$tmp"
     fi
     ;;
   *) echo "usage: tools/check native | preview CHECKOUT | {config|compile} [deckz.yaml|deckz-eth.yaml]" >&2; exit 2 ;;
