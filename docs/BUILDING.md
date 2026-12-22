@@ -147,7 +147,9 @@ tools/check compile deckz-eth.yaml
 ```
 
 Native tests use a C11 and C++17 compiler, pkg-config, libpng and libwebp
-development headers. On Debian or Ubuntu, install them with
+development headers. They simulate the idle clock, brightness ramps and
+all physical key combinations on a dimmed or sleeping display.
+On Debian or Ubuntu, install the dependencies with
 `sudo apt-get install build-essential pkg-config libpng-dev libwebp-dev`.
 The config and compile checks need ESPHome
 on PATH and generate disposable credentials in a temporary directory.
@@ -201,3 +203,14 @@ tile. Use a test surface with no real actions to compare the
 the preview stays inactive on Companion 5.1.5. On a compatible
 development listener, return to a previous page and verify ID hits,
 eviction under load, reconnect recovery and lock-screen precedence.
+
+To check [idle dimming](USAGE.md#idle-dimming-and-sleep), use a harmless
+page navigation key. With the defaults, verify **Dimmed** and 15%
+after two idle minutes. The first press should change pages and wake
+the display. Hold a key beyond the timeout and check that the timer
+starts on release. Allow five minutes from release for **Sleeping**
+and 0%. Live feedback should continue arriving without lighting the
+keys. The first tap should restore the latest page without changing it,
+and the next should navigate. Repeat while locked and verify that waking
+does not add a PIN dot. Try shorter timeouts and a nonzero sleep level,
+then restore the original settings.

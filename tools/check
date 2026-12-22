@@ -8,11 +8,13 @@ case "${1:-native}" in
     cc -std=c11 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/protocol.c -o "$tmp/protocol"
     c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/satellite.cpp -o "$tmp/satellite"
     c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/advanced.cpp -o "$tmp/advanced"
+    c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/idle.cpp -o "$tmp/idle"
     c++ -std=c++17 -Wall -Wextra -Werror -Icomponents/deck_bridge tests/codecs.cpp \
         $(pkg-config --cflags --libs libwebp libpng) -o "$tmp/codecs"
     "$tmp/protocol"
     "$tmp/satellite"
     "$tmp/advanced"
+    "$tmp/idle"
     "$tmp/codecs"
     ;;
   preview)

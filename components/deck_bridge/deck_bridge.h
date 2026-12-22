@@ -6,6 +6,7 @@ namespace esphome::deck_bridge {
 void start_usb();
 void request_reset();
 bool store_image(unsigned key, const uint8_t* data, size_t n);
+void set_blackout(bool enabled, const uint8_t* image, size_t size);
 struct Snapshot {
   unsigned epoch;
   uint32_t queued;
@@ -24,6 +25,7 @@ struct Diagnostics {
       reconnects{}, dropped{}, encode_us{}, encode_total_us{}, key_wait_us{}, render_stack{}, net_stack{},
       free_internal{}, free_external{}, version{}, format{};
   std::atomic<bool> preview{}, lock{};
+  std::atomic<const char*> display{"No USB"};
   // Time from the most recent Satellite clear, excluding later periodic
   // updates outside the five second page redraw window.
   std::atomic<uint32_t> clear_at{}, page_render_us{}, page_usb_us{};

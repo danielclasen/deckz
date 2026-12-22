@@ -59,6 +59,16 @@ try {
   for (const field of ['CONFIG_FIELDS', 'VARIABLES']) {
     assert(JSON.parse(Buffer.from(device[field], 'base64')).length > 0)
   }
+  const fields = JSON.parse(Buffer.from(device.CONFIG_FIELDS, 'base64'))
+  assert.deepEqual(fields.filter(f => f.id.startsWith('idle')).map(
+    f => [f.id, f.type, f.default, f.min, f.max]), [
+    ['idleDimAfter', 'number', 120, 0, 86400],
+    ['idleDimLevel', 'number', 15, 1, 100],
+    ['idleSleepAfter', 'number', 300, 0, 86400],
+    ['idleSleepLevel', 'number', 0, 0, 100],
+    ['idleWakeOnly', 'checkbox', true, undefined, undefined],
+    ['idleFadeMs', 'number', 500, 0, 10000],
+  ])
   const queue = []
   const server = {
     bitmapCache: new api.SatelliteBitmapCache(Number(budget.BYTES)),

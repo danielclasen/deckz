@@ -12,6 +12,7 @@ def check_shared(config):
     assert config["logger"]["hardware_uart"] == "UART0"
     assert config["deck_bridge"]["id"] == "bridge"
     assert config["web_server"]["auth"]["type"] == "digest"
+    assert "Display state" in {item.get("name") for item in config["text_sensor"]}
     controls = {item["name"]: item for item in config["switch"]}
     for name in ("Satellite bitmap cache preview", "Keep surface without USB"):
         assert controls[name]["restore_mode"] == "RESTORE_DEFAULT_OFF"

@@ -17,6 +17,10 @@ desk. No computer needs to sit beside the Deck.
 
 Companion 5.1.5 supports brightness, lock dimming, WebP or PNG images,
 custom variables and the [surface settings](docs/USAGE.md#companion-controls).
+By default, deckz [dims after two minutes and sleeps after five](docs/USAGE.md#idle-dimming-and-sleep)
+without locking. Dimmed keys still run their actions on the first press.
+On a black sleeping Deck, the first press only wakes the display.
+
 Repeated artwork can reuse a JPEG locally. The separate
 [bitmap ID preview](docs/USAGE.md#image-formats-and-caching) requires a
 compatible development server and is off by default.

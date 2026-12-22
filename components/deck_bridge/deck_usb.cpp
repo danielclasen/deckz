@@ -43,7 +43,10 @@ static QueueHandle_t events;
 static SemaphoreHandle_t lock;
 static constexpr size_t MAX_JPG = 16384;
 static uint8_t *cache, *frame;
-static size_t sizes[KEYS], length;
+// The last slot holds a black JPEG. Never replace live artwork to put the
+// Deck to sleep. The network and render tasks keep updating the real slots.
+static size_t sizes[KEYS + 1], length;
+static bool blackout;
 static uint16_t dirty, keys, page;
 static int target;
 static uint8_t pending;
@@ -58,10 +61,23 @@ bool store_image(unsigned key, const uint8_t* data, size_t n) {
   if (sizes[key] != n || memcmp(cache + key * MAX_JPG, data, n)) {
     memcpy(cache + key * MAX_JPG, data, n);
     sizes[key] = n;
-    dirty |= 1u << key;
+    if (!blackout) dirty |= 1u << key;
   }
   xSemaphoreGive(lock);
   return true;
+}
+void set_blackout(bool enabled, const uint8_t* image, size_t size) {
+  if (!cache) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  if (enabled && image && size && size <= MAX_JPG) {
+    memcpy(cache + KEYS * MAX_JPG, image, size);
+    sizes[KEYS] = size;
+  }
+  if (enabled != blackout && (!enabled || sizes[KEYS])) {
+    blackout = enabled;
+    dirty = (1u << KEYS) - 1;
+  }
+  xSemaphoreGive(lock);
 }
 static void emit(uint16_t mask) {
   if (keys == mask) return;
@@ -132,8 +148,9 @@ static void service() {
       target = (target + 1) % KEYS;
       if (!(dirty & (1u << target))) continue;
       dirty &= ~(1u << target);
-      length = sizes[target];
-      memcpy(frame, cache + target * MAX_JPG, length);
+      int source = blackout ? KEYS : target;
+      length = sizes[source];
+      memcpy(frame, cache + source * MAX_JPG, length);
       page = 0;
       break;
     }
@@ -244,13 +261,13 @@ static void worker(void*) {
 void start_usb() {
   events = xQueueCreate(32, sizeof(Snapshot));
   lock = xSemaphoreCreateMutex();
-  cache = (uint8_t*)heap_caps_malloc((KEYS + 1) * MAX_JPG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  cache = (uint8_t*)heap_caps_malloc((KEYS + 2) * MAX_JPG, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!cache || !events || !lock) {
     cache = nullptr;
     ESP_LOGE(TAG, "USB allocation failed");
     return;
   }
-  frame = cache + KEYS * MAX_JPG;
+  frame = cache + (KEYS + 1) * MAX_JPG;
   ESP_ERROR_CHECK(xTaskCreate(worker, "deck_usb", 6144, nullptr, 4, nullptr) == pdPASS ? ESP_OK
                                                                                        : ESP_ERR_NO_MEM);
 }

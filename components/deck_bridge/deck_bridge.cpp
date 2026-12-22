@@ -110,13 +110,18 @@ struct Runtime {
   deckwire::PageClear clear;
   deckwire::Protocol proto;
   deckwire::Preferences preferences;
+  deckwire::IdleDisplay display;
+  deckwire::IdleSettings idle;
+  unsigned seen_attach = 0;
+  int display_base = -1;
+  bool blackout = false;
   deckwire::Presence presence;
   deckwire::Endpoint endpoint;
   std::array<std::string, N> override_label;
   std::string host, broker;
   esp_mqtt_client_handle_t mqtt = nullptr;
   uint32_t opened = 0, last_rx = 0, last_ping = 0, retry = 0, last_stats = 0, last_sample = 0;
-  uint16_t held = 0, physical_mask = 0;
+  uint16_t held = 0;
   bool valid_host = false, keep_online = false, broken = false, was_attached = false;
   bool showing_offline = false, ever_registered = false;
   explicit Runtime(std::string id) : proto(id) {}
@@ -183,13 +188,26 @@ struct Runtime {
         mbedtls_base64_decode(bytes, sizeof(bytes), &n, (const uint8_t*)encoded.data(), encoded.size()))
       return;
     JsonDocument filter, doc;
-    filter["lockDim"] = filter["lockLevel"] = filter["statsSeconds"] = true;
-    if (deserializeJson(doc, bytes, n, DeserializationOption::Filter(filter))) return;
+    for (auto key : {"lockDim", "lockLevel", "statsSeconds", "idleDimAfter", "idleDimLevel",
+                     "idleSleepAfter", "idleSleepLevel", "idleWakeOnly", "idleFadeMs"})
+      filter[key] = true;
+    if (deserializeJson(doc, bytes, n, DeserializationOption::Filter(filter)) || !doc.is<JsonObject>()) return;
+    auto number = [&](const char* key, int low, int high, int fallback) {
+      if (!doc[key].is<int>()) return fallback;
+      int value = doc[key].as<int>();
+      return value >= low && value <= high ? value : fallback;
+    };
     preferences.dim = doc["lockDim"] | false;
-    int level = doc["lockLevel"] | 25;
-    int interval = doc["statsSeconds"] | 30;
-    preferences.lock_level = level >= 1 && level <= 100 ? level : 25;
-    preferences.interval = interval >= 5 && interval <= 300 ? interval : 30;
+    preferences.lock_level = number("lockLevel", 1, 100, 25);
+    preferences.interval = number("statsSeconds", 5, 300, 30);
+    deckwire::IdleSettings cfg;
+    cfg.dim_after = number("idleDimAfter", 0, 86400, cfg.dim_after);
+    cfg.dim_level = number("idleDimLevel", 1, 100, cfg.dim_level);
+    cfg.sleep_after = number("idleSleepAfter", 0, 86400, cfg.sleep_after);
+    cfg.sleep_level = number("idleSleepLevel", 0, 100, cfg.sleep_level);
+    cfg.wake_only = doc["idleWakeOnly"] | cfg.wake_only;
+    cfg.fade_ms = number("idleFadeMs", 0, 10000, cfg.fade_ms);
+    preferences.idle = cfg;
   }
   bool control(std::string_view cmd, std::string_view s) {
     using namespace deckwire;
@@ -209,7 +227,6 @@ struct Runtime {
         preferences.limit = limit > 0 ? limit : 100;
       }
     }
-    set_brightness(preferences.level(proto.pad.locked));
     return true;
   }
   bool bitmap(int key, std::string_view data, std::string_view tag, bool paint) {
@@ -251,7 +268,6 @@ struct Runtime {
       if (pad.locked) {
         for (int i = 0; i < N; i++) canvas.pin_key(i, pad);
       } else if (!pipeline.schedule(-1, {}, {}, true)) return false;
-      set_brightness(preferences.level(pad.locked));
       stats.lock = pad.locked;
     } else if (pad.locked && pad.dots != previous.dots) {
       for (int i = 0; i < N; i++)
@@ -390,11 +406,41 @@ struct Runtime {
       if (!xQueueSend(posts, &p, 0)) ESP_LOGW(TAG, "Webhook queue full");
     }
   }
+  void update_display() {
+    using Stage = deckwire::IdleDisplay::Stage;
+    const uint64_t now = esp_timer_get_time() / 1000;
+    const auto count = attachments.load();
+    const bool attached = connected.load();
+    if (count != seen_attach) {
+      seen_attach = count;
+      display.reset(now);
+    }
+    // Keep the last surface settings during a transport outage. Redraws,
+    // brightness commands and reconnects are not physical activity.
+    if (proto.registered && preferences.brightness >= 0) {
+      display_base = preferences.level(proto.pad.locked);
+      idle = preferences.idle;
+      if (!proto.modern) idle.dim_after = idle.sleep_after = 0;
+    }
+    const bool managed = attached && display_base >= 0;
+    if (managed) set_brightness(display.tick(now, display_base, idle));
+    const bool blank = managed && display.black();
+    if (blank != blackout) {
+      blackout = blank;
+      size_t size = blank ? canvas.encode_bitmap({}) : 0;
+      set_blackout(blank, canvas.image(), size);
+    }
+    if (!attached) stats.display = "No USB";
+    else if (host.empty()) stats.display = "Standalone";
+    else if (!managed) stats.display = "Waiting";
+    else if (display.stage() == Stage::Sleeping) stats.display = "Sleeping";
+    else if (display.stage() == Stage::Dimmed) stats.display = "Dimmed";
+    else stats.display = "Active";
+  }
   void drain_keys() {
     Snapshot snapshot;
     while (read_event(snapshot)) {
-      uint16_t changes = snapshot.mask ^ physical_mask;
-      physical_mask = snapshot.mask;
+      auto changes = display.physical(snapshot.mask, esp_timer_get_time() / 1000, idle.wake_only);
       if (snapshot.epoch != input_epoch) continue;
       for (int i = 0; i < N; ++i) {
         if (changes & (1u << i))
@@ -423,9 +469,13 @@ struct Runtime {
       unsigned dirty = updates.exchange(0);
       if ((dirty & (1u << SAT)) ||
           (!host.empty() && (dirty & ((1u << FORMAT) | (1u << PREVIEW))))) {
-        bool leaving = !host.empty();
-        host = value(SAT);
-        if (leaving && host.empty()) set_brightness(100);
+        auto next_host = value(SAT);
+        if (next_host != host) {
+          if (!host.empty()) set_brightness(100);
+          display.reset(esp_timer_get_time() / 1000);
+          display_base = -1;
+          host = next_host;
+        }
         valid_host = endpoint.parse(host);
         reset_link(true);
         auto format = value(FORMAT);
@@ -454,6 +504,7 @@ struct Runtime {
         }
       drain_keys();
       bool busy = receive();
+      update_display();
       if (millis() - last_sample >= 1000) {
         stats.free_internal = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         stats.free_external = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);

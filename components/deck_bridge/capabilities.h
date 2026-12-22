@@ -1,4 +1,5 @@
 #pragma once
+#include "idle.h"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -82,6 +83,7 @@ struct Endpoint {
 };
 
 struct Preferences {
+  IdleSettings idle;
   int brightness = -1, lock_level = 25, limit = 100;
   bool dim = false;
   unsigned interval = 30;
@@ -125,6 +127,12 @@ inline std::string settings_fields() {
   return base64(
       R"json([{"id":"lockDim","label":"Dim while locked","type":"checkbox","default":false},)json"
       R"json({"id":"lockLevel","label":"Locked brightness limit (%)","type":"number","min":1,"max":100,"default":25},)json"
+      R"json({"id":"idleDimAfter","label":"Dim after (seconds, 0 disables)","type":"number","min":0,"max":86400,"default":120},)json"
+      R"json({"id":"idleDimLevel","label":"Dim brightness (%)","type":"number","min":1,"max":100,"default":15},)json"
+      R"json({"id":"idleSleepAfter","label":"Sleep after (seconds, 0 disables)","type":"number","min":0,"max":86400,"default":300},)json"
+      R"json({"id":"idleSleepLevel","label":"Sleep brightness (%)","type":"number","min":0,"max":100,"default":0},)json"
+      R"json({"id":"idleWakeOnly","label":"First press only wakes a black sleeping display","type":"checkbox","default":true},)json"
+      R"json({"id":"idleFadeMs","label":"Idle fade (ms)","type":"number","min":0,"max":10000,"default":500},)json"
       R"json({"id":"statsSeconds","label":"Diagnostics interval (seconds)","type":"number","min":5,"max":300,"default":30}])json");
 }
 

@@ -129,7 +129,7 @@ feature report from 0 to 100%. A setting of zero can darken every key.
 
 * **Dim while locked** applies **Locked brightness limit (%)** only on
   the keypad. The default is off with a limit of 25%. A lower normal
-  setting stays lower. Unlock restores the normal level.
+  setting stays lower. Idle limits still apply when the keypad unlocks.
 * **Brightness limit** takes a Companion expression. A result from 1
   to 100 caps brightness. An empty value clears that cap. The lowest
   active limit wins.
@@ -146,6 +146,43 @@ The optional **Firmware notice URL** in ESPHome advertises a public
 HTTPS link in Companion. Only set it when an update is available. Clear
 the field to withdraw the notice. This does not install firmware.
 Use ESPHome for OTA. Never enter private credentials or tokens in a URL.
+
+### Idle dimming and sleep
+
+In Companion, open **Surfaces**, select the connected deckz surface and
+edit its settings. Each Deck has its own timer. Both timeouts count from
+the last physical key release. With the defaults, the Deck spends two
+minutes at normal brightness, three minutes dimmed and then goes black.
+No PIN is required unless you separately enable Companion's PIN lock.
+
+| Surface setting | Default | Range |
+| --- | --- | --- |
+| Dim after (seconds, 0 disables) | 120 | 0–86400 |
+| Dim brightness (%) | 15 | 1–100 |
+| Sleep after (seconds, 0 disables) | 300 | 0–86400 |
+| Sleep brightness (%) | 0 | 0–100 |
+| First press only wakes a black sleeping display | On | On or off |
+| Idle fade (ms) | 500 | 0–10000 |
+
+* **Dimmed or visibly sleeping** — the first physical press restores
+  brightness and runs the key immediately. Its release goes through too.
+* **Sleeping at 0%** — by default the first press only wakes the Deck.
+  Release all keys before pressing again. The entire wake gesture stays
+  local, including any overlapping keys. It cannot enter a PIN digit.
+  Turn off the wake-only option to run an action on that first press.
+* A held key keeps the Deck awake. Live feedback, page changes, remote
+  ESPHome taps and other surfaces do not reset this timer. Sleep affects
+  only the display. The bridge stays online and the latest artwork
+  returns on wake. Companion still enforces any PIN lock.
+* Use zero for either timeout to skip that stage, or both to stay awake.
+  Sleep takes priority if it comes first. The levels are ceilings, so
+  neither stage can brighten the Deck. A zero fade changes levels instantly.
+  Wake restores the current Companion brightness subject to active limits.
+  Setting Companion's normal **Brightness** to zero keeps it at zero.
+
+Check **Display state** and **Applied brightness** in ESPHome. The state
+changes when a fade begins. The acknowledged brightness can follow a few
+seconds later. Standalone mode has no Companion idle timer.
 
 ### Companion PIN lock
 
@@ -199,7 +236,7 @@ of both board profiles.
 
 | Symptom | Check |
 | --- | --- |
-| Dark Deck | Check **Applied brightness**. If the Deck has no power, stop and check [VBUS and wiring](HARDWARE.md). |
+| Dark Deck | Check **Display state** and **Applied brightness**. If [sleep](#idle-dimming-and-sleep) is active, wake it with a harmless key. If the Deck has no power, stop and check [VBUS and wiring](HARDWARE.md). |
 | Ethernet node missing | Check the PoE module, switch port, link and DHCP lease. Use the lease address if mDNS does not cross subnets. |
 | Network logs fail | For Ethernet, check the API key and TCP 6053. A request to `/events` uses the web server. Check that you selected the Ethernet YAML with `api:` enabled. |
 | USB connected stays off | Verify data cable, VID:PID and the selected profile’s logs. Try **Reset USB** after checking power. |

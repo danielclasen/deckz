@@ -140,6 +140,11 @@ sensor:
     update_interval: 5s
 text_sensor:
   - platform: template
+    name: Display state
+    entity_category: diagnostic
+    lambda: return std::string(id(bridge).diagnostics().display.load());
+    update_interval: 1s
+  - platform: template
     name: Satellite API
     entity_category: diagnostic
     lambda: return id(bridge).session();

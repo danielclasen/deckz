@@ -42,6 +42,22 @@ Stream Deck <-> USB worker -> key snapshots -> network worker <-> Companion
   Intentional disconnects send `REMOVE-DEVICE` before socket closure.
   Losing the link replaces stale controls with an offline screen.
 
+## Idle display
+
+The network task owns `IdleDisplay` in `idle.h`. Companion supplies the
+per-surface settings through `CONFIG_FIELDS` and `DEVICE-CONFIG`.
+The task checks elapsed time against a monotonic 64-bit clock. It
+interpolates brightness without blocking input or waiting for USB.
+The last settings stay in effect during a transport outage. USB
+reattachment or switching to a different Companion host starts fresh.
+
+Physical snapshots pass through the wake filter before normal key and
+PIN routing. A visible key forwards both edges. At zero sleep brightness
+the filter can consume a whole chord until every key is released. Remote
+taps bypass the physical timer. The USB worker draws a single cached
+black JPEG over all keys during blackout. It continues to accept updated
+artwork into the ordinary slots and marks all keys for redraw on wake.
+
 ## Rendering and bitmap IDs
 
 `frames.h` describes a fixed pool of 88 PSRAM slots. A slot holds up to
