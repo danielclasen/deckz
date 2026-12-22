@@ -1,0 +1,104 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommits", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "3 days",
+  "prHourlyLimit": 2,
+  "customDatasources": {
+    "esp-registry": {
+      "defaultRegistryUrlTemplate": "https://components.espressif.com/api/components/{{{packageName}}}",
+      "transformTemplates": [
+        "{\"releases\": [versions[yanked_at = null].{\"version\": version, \"releaseTimestamp\": created_at}], \"sourceUrl\": \"https://components.espressif.com/components/{{{packageName}}}\"}"
+      ]
+    },
+    "webp-source": {
+      "defaultRegistryUrlTemplate": "https://raw.githubusercontent.com/conan-io/conan-center-index/master/recipes/libwebp/all/conandata.yml",
+      "format": "yaml",
+      "transformTemplates": [
+        "{\"releases\": [$each(sources, function($src, $v) { $src.url = \"https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-\" & $v & \".tar.gz\" and $match($src.sha256, /^[a-f0-9]{64}$/) ? {\"version\": $v, \"digest\": $src.sha256} })], \"sourceUrl\": \"https://github.com/webmproject/libwebp\"}"
+      ]
+    }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "ESP-IDF framework pinned in the shared controller profile",
+      "managerFilePatterns": ["/^boards\\/.*\\.yaml$/"],
+      "matchStrings": ["\\btype: esp-idf\\s+version: (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "espressif/esp-idf",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Espressif component versions include optional registry revisions such as 1.6.59~1",
+      "managerFilePatterns": ["/^components\\/deck_bridge\\/__init__\\.py$/"],
+      "matchStrings": [
+        "add_idf_component\\(name=\"(?<depName>espressif/[\\w-]+)\", ref=\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "custom.esp-registry",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:~(?<build>\\d+))?$"
+    },
+    {
+      "customType": "regex",
+      "description": "Keep the libwebp source archive and SHA-256 together",
+      "managerFilePatterns": ["/^components\\/deck_bridge\\/deckz_webp\\/CMakeLists\\.txt$/"],
+      "matchStrings": [
+        "set\\(version (?<currentValue>\\d+\\.\\d+\\.\\d+)\\)\\s+set\\(checksum (?<currentDigest>[0-9a-f]{64})\\)"
+      ],
+      "depNameTemplate": "libwebp",
+      "datasourceTemplate": "custom.webp-source",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Pinned Companion development snapshot for protocol tests",
+      "managerFilePatterns": ["/^\\.github\\/workflows\\/ci\\.yml$/"],
+      "matchStrings": [
+        "repository: bitfocus/companion\\s+ref: (?<currentDigest>[0-9a-f]{40})"
+      ],
+      "depNameTemplate": "bitfocus/companion",
+      "datasourceTemplate": "github-digest",
+      "currentValueTemplate": "main",
+      "versioningTemplate": "exact"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Track setup actions' runtime inputs and GitHub-hosted runner images",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["uses-with", "github-runner"],
+      "enabled": true
+    },
+    {
+      "matchDatasources": ["custom.esp-registry", "custom.webp-source", "pypi"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "matchPackageNames": ["espressif/esp-idf"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "matchPackageNames": ["espressif/esp-idf"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true,
+      "description": "Require review before changing the ESP-IDF major"
+    },
+    {
+      "description": "Review moving protocol snapshots and refresh the test hashes explicitly",
+      "matchPackageNames": ["bitfocus/companion"],
+      "dependencyDashboardApproval": true,
+      "minimumReleaseAge": "0 days"
+    },
+    {
+      "description": "Check the WebM archive and checksum before opening a PR",
+      "matchDatasources": ["custom.webp-source"],
+      "dependencyDashboardApproval": true,
+      "minimumReleaseAge": "0 days"
+    }
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "automerge": false
+}

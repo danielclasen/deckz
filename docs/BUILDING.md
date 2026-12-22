@@ -1,9 +1,11 @@
 # Build and install
 
-Use Python 3.12 and ESPHome 2026.12.2 for the tested build. The board
-profile selects ESP-IDF 5.5.6. Allow disk space and internet access for
-the first toolchain and component downloads. The build downloads the
-portable libwebp 1.6.0 decoder sources from the WebM Project release
+Install the ESPHome version in [requirements.txt](../requirements.txt)
+using the Python version in [CI](../.github/workflows/ci.yml).
+The [board profile](../boards/s3-n16r8.yaml) selects ESP-IDF.
+Allow disk space and internet access for the first toolchain and
+component downloads. The build downloads the portable libwebp
+decoder sources from the WebM Project release
 bucket and checks the archive against the SHA-256 in the component's
 CMake file. ESP-IDF resolves libpng, the JPEG encoder and WebSocket
 client through its component manager.
@@ -11,9 +13,9 @@ client through its component manager.
 ```sh
 git clone https://github.com/danielclasen/deckz.git
 cd deckz
-python3.12 -m venv .venv
+python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install esphome==2026.12.2
+python -m pip install -r requirements.txt
 cp -n secrets.example.yaml secrets.yaml
 ```
 
@@ -164,7 +166,7 @@ no binaries.
 
 ## Satellite preview test
 
-Use Node.js 24 and a separate read-only checkout of Companion. The
+Use the Node.js version from CI and a separate checkout of Companion. The
 test checks the SHA-256 of four upstream TypeScript files before
 loading them. It runs Companion's actual protocol codec, cache, image
 ID calculation and bitmap selection against the C++ protocol peer.
@@ -173,14 +175,14 @@ It needs no running server. The native codec tests cover pixel fidelity.
 
 ```sh
 git clone --filter=blob:none --no-checkout https://github.com/bitfocus/companion.git ../companion-test
-git -C ../companion-test checkout --detach edc65458102452972d115ace64924c969678d95f
+ref=$(awk '/repository: bitfocus\/companion/ {getline; print $2}' .github/workflows/ci.yml)
+git -C ../companion-test checkout --detach "$ref"
 tools/check preview ../companion-test
 ```
 
-CI checks out the same revision. When updating it, review the
-[feature table](https://github.com/bitfocus/companion/blob/edc65458102452972d115ace64924c969678d95f/satellite-protocol/assets/satellite-api-features.json)
-and wire format before refreshing test hashes. Keep upstream source out
-of the firmware and repository.
+When updating the checkout, review `satellite-protocol/assets/satellite-api-features.json`
+and the wire format at that revision before refreshing test hashes.
+Keep upstream source out of the firmware and repository.
 
 ## Hardware smoke test
 
