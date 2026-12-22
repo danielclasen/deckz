@@ -9,6 +9,7 @@ relevant guide in the same PR as a behavior change.
 * docs/HARDWARE.md owns verified combinations, wiring and power limits.
 * docs/BUILDING.md owns setup, flashing and test procedures.
 * docs/ARCHITECTURE.md owns task boundaries, USB assumptions and profiles.
+* docs/MAINTENANCE.md owns dependency updates and source releases.
 
 ## Working style
 
@@ -33,7 +34,9 @@ Use plain language and explain the reason for hardware workarounds.
 
 Run `tools/check native` for protocol changes. Add a failing case for
 each parser or framing fix. Run `tools/check config` and
-`tools/check compile` after component, YAML or dependency changes.
+`tools/check compile` for both entries after component, YAML or dependency
+changes. Run `tools/check preview` with the pinned checkout for Satellite
+changes. Keep the upstream file hashes independent of the revision pin.
 Follow docs/BUILDING.md for tool versions and hardware smoke tests.
 Report what ran and what still needs a device.
 
@@ -44,3 +47,7 @@ for example `fix(usb): release held keys on detach`. Wrap the body at
 72 columns and explain the durable reason for the change. Omit automation
 trailers. Review the staged diff, author and committer before pushing.
 Prefer squash merges with a clear final message.
+
+Leave dependency and release PRs for human review. Keep build and test
+jobs read-only. Source releases must never include generated firmware
+or local secrets. Release Please owns the changelog and version files.

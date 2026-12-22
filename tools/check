@@ -27,7 +27,7 @@ case "${1:-native}" in
       *) echo "Unknown configuration: $target" >&2; exit 2 ;;
     esac
     root=$PWD
-    cp -R boards components packages tests/profiles.py "$target" "$tmp/"
+    cp -R boards components packages .release-please-manifest.json tests/profiles.py "$target" "$tmp/"
     cd "$tmp"
     python3 - "$target" <<'PY'
 import base64

@@ -115,7 +115,8 @@ networks. The API uses TCP 6053 and ESPHome OTA uses TCP 3232.
 Copy these paths into the Device Builder configuration directory,
 preserving relative locations.
 
-* Your entry file and `packages/bridge.yaml`
+* Your entry file and the whole `packages/` directory, including
+  `bridge.yaml` and `version.yaml`
 * `boards/s3-n16r8.yaml` for both profiles
 * `boards/waveshare-s3-eth.yaml` for Ethernet
 * The entire `components/deck_bridge/` directory, including
@@ -156,13 +157,13 @@ On Debian or Ubuntu, install the dependencies with
 The config and compile checks need ESPHome
 on PATH and generate disposable credentials in a temporary directory.
 The config checks verify the expanded network selection, USB settings,
-key bindings and W5500 wiring. After each firmware build,
+key bindings, project version and W5500 wiring. After each firmware build,
 the host compiles the worker tests with the same ArduinoJson and mbedTLS
 sources. The tests drive the real bridge code with a simulated clock,
 USB transfers, JPEG encoder and network I/O. They exercise disconnects,
 page changes, locking, sleep and input routing without any live services.
 These checks never flash a device. CI builds both profiles and publishes
-no binaries.
+no binaries. See [Maintaining deckz](MAINTENANCE.md) for release checks.
 
 ## Satellite preview test
 

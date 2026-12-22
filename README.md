@@ -44,6 +44,10 @@ soldering. **Never connect its USB-C port to a PC while using PoE.**
 
 ## Get started
 
+Use a [tagged source release](https://github.com/danielclasen/deckz/releases)
+when available. The `main` branch includes changes since the last tag.
+Build locally with your own ESPHome secrets.
+
 1. Follow [Building and flashing](docs/BUILDING.md) for your profile.
 2. Open `http://deckz.local/` for Wi-Fi or `http://deckz-eth.local/` for
    Ethernet. Verify power and connect the Deck with a USB data cable.
@@ -53,7 +57,8 @@ soldering. **Never connect its USB-C port to a PC while using PoE.**
 
 Keep deckz on a trusted network. Web and Satellite traffic is unencrypted.
 The [architecture](docs/ARCHITECTURE.md) explains the USB workaround and
-how to add board profiles. Contributions follow [AGENTS.md](AGENTS.md).
+how to add board profiles. See [AGENTS.md](AGENTS.md) for contributions
+and [Maintaining deckz](docs/MAINTENANCE.md) for dependency and release PRs.
 
 ## Credits and licensing
 

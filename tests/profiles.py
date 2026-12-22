@@ -1,5 +1,6 @@
 """Check ESPHome's expanded config against the physical board wiring."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -36,6 +37,9 @@ def check_controls(config):
 
 
 def check_shared(config):
+    project = config["esphome"]["project"]
+    assert project["name"] == "danielclasen.deckz"
+    assert project["version"] == json.loads(Path(".release-please-manifest.json").read_text())["."]
     assert (
         config["esp32"]["framework"]["sdkconfig_options"]["CONFIG_USB_HOST_HW_BUFFER_BIAS_IN"]
         == "y"

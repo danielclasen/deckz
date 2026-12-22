@@ -1,3 +1,7 @@
+esphome:
+  project:
+    name: danielclasen.deckz
+    version: !include version.yaml
 ota:
   - platform: esphome
     password: !secret deckz_ota_password

@@ -46,3 +46,35 @@ from a clean checkout. The lookup contacts registries and creates no PRs.
 renovate-config-validator --strict --no-global renovate.json
 RENOVATE_PLATFORM=local RENOVATE_DRY_RUN=lookup LOG_LEVEL=debug renovate
 ```
+
+## Source releases
+
+Use Conventional Commits. A `fix:` normally increments the patch version.
+A `feat:` increments the minor version. A breaking change such as `feat!:`
+increments the minor version during 0.x. The first release is configured
+as `v0.1.0`.
+
+After the protocol tests and **both** firmware jobs pass on a push to
+`main`, [Release Please](../release-please-config.json) opens or updates
+one release PR. The PR contains the changelog, the release manifest and
+[packages/version.yaml](../packages/version.yaml). ESPHome embeds that
+version under `danielclasen.deckz` on both profiles. Before the first tag,
+the manifest and project version start at `0.0.0`. Between releases the
+version stays at the last release. Use the commit SHA to identify a
+specific development build.
+
+1. Review the proposed version, changes and hardware test evidence.
+   If a bot PR has no checks, select **Actions → CI → Run workflow** on
+   the PR branch. Verify the commit matches the PR head. Manual runs
+   and PR checks have read-only permissions and skip the release job.
+2. Merge only when ready to publish. After the merged commit passes CI,
+   the release job creates the Git tag and GitHub release. Check the
+   release notes and source archives.
+3. Build from the tag with your own credentials. The workflow never
+   uploads firmware or deploys to a device.
+
+The release job uses the built-in GitHub token. The repository must
+allow GitHub Actions to create pull requests. Only this job requests
+write access. It runs in the upstream repository on pushes to `main`,
+without checking out or running the project code. No job approves or
+merges PRs.
