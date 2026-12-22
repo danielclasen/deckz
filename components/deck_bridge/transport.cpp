@@ -107,9 +107,16 @@ int Transport::read(char* buffer, size_t capacity) {
     }
     return n;
   }
-  int n = recv(socket_, buffer, capacity, MSG_DONTWAIT);
-  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return 0;
-  return n > 0 ? n : -1;
+  const int n = recv(socket_, buffer, capacity, MSG_DONTWAIT);
+  if (n > 0) return n;
+  if (n == 0) {
+    ESP_LOGI("deck.net", "TCP peer closed connection");
+    return -1;
+  }
+  const int error = errno;
+  if (error == EAGAIN || error == EWOULDBLOCK || error == EINTR) return 0;
+  ESP_LOGW("deck.net", "TCP receive failed (errno %d)", error);
+  return -1;
 }
 
 bool Transport::write(const std::string& data) {
@@ -117,8 +124,16 @@ bool Transport::write(const std::string& data) {
                                                              pdMS_TO_TICKS(500)) == (int)data.size();
   for (size_t offset = 0; offset < data.size();) {
     int sent = send(socket_, data.data() + offset, data.size() - offset, 0);
-    if (sent < 0 && errno == EINTR) continue;
-    if (sent <= 0) return false;
+    if (sent < 0) {
+      const int error = errno;
+      if (error == EINTR) continue;
+      ESP_LOGW("deck.net", "TCP send failed (errno %d)", error);
+      return false;
+    }
+    if (sent == 0) {
+      ESP_LOGW("deck.net", "TCP send returned zero bytes");
+      return false;
+    }
     offset += sent;
   }
   return true;

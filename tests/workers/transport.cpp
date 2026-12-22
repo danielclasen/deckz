@@ -16,7 +16,8 @@ static int open_stream(int, const sockaddr*, socklen_t) {
 }
 static int send_chunk(int, const char* data, size_t size, int) {
   if (++sends == 1) { errno = EINTR; return -1; }
-  if (host::fail == "send") return 0;
+  if (host::fail == "send") { errno = EPIPE; return -1; }
+  if (host::fail == "zero") return 0;
   size_t n = std::min<size_t>(size, 3);
   host::sent.append(data, n);
   return n;
@@ -53,11 +54,26 @@ void check_transport() {
     assert(host::log.empty() == host::fail.empty());
   }
   assert(stream.write("partial write") && host::sent == "partial write");
-  host::fail = "send";
-  assert(!stream.write("short"));
+  assert(host::log.empty());  // The interrupted send was retried.
+  for (auto fault : {"send", "zero"}) {
+    host::fail = fault;
+    host::log.clear();
+    assert(!stream.write("short"));
+    assert(host::log.size() == 1);
+    const auto expected = host::fail == "send" ? "TCP send failed (errno %d)" : "TCP send returned zero bytes";
+    assert(host::log.back() == expected);
+  }
   for (auto fault : {"again", "interrupt", "eof", "reset"}) {
     host::fail = fault;
-    assert(stream.read(buf, sizeof buf) == (host::fail == "again" || host::fail == "interrupt" ? 0 : -1));
+    host::log.clear();
+    const bool retry = host::fail == "again" || host::fail == "interrupt";
+    assert(stream.read(buf, sizeof buf) == (retry ? 0 : -1));
+    if (retry) assert(host::log.empty());
+    else {
+      assert(host::log.size() == 1);
+      const auto expected = host::fail == "eof" ? "TCP peer closed connection" : "TCP receive failed (errno %d)";
+      assert(host::log.back() == expected);
+    }
   }
   stream.close();
   assert(endpoint.parse("ws://bridge.example.test/satellite"));

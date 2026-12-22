@@ -161,7 +161,11 @@ static void check_paint(DeckBridge& bridge) {
   register_surface();
   const std::string key = "KEY-STATE DEVICEID=deckz-000000 KEY=3 BITMAP=";
   const auto solid = [](char color) { return deckwire::base64(std::string(deckwire::RAW, color)); };
-  receive(key + solid(42));
+  // The encoder sees the lower-right red channel after the 180° rotation.
+  std::string corners(deckwire::RAW, 0);
+  corners.front() = 9;
+  corners[deckwire::RAW - 3] = 42;
+  receive(key + deckwire::base64(corners));
   run("deck_render");
   assert(cached_pixel(3) == 42);
   receive("KEYS-CLEAR DEVICEID=deckz-000000");

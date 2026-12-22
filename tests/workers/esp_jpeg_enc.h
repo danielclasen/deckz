@@ -22,8 +22,7 @@ inline int jpeg_enc_process(void*, const uint8_t* src, size_t length, uint8_t* d
   assert(length == 72 * 72 * 3 && cap > 0);
   if (host::fail == "encode") return -1;
   ++host::encodes;
-  // Stand in for the encoder only. A single pixel identifies a solid test
-  // image and distinguishes a cleared key from a non-black tile.
+  // Keep the first red channel to observe rotation and blanking in the cache.
   if (host::encoding) host::encoding();
   dst[0] = src[0];
   *n = 1;
