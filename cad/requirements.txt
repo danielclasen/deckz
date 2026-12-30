@@ -1,0 +1,7 @@
+cadquery==2.8.0
+numpy==2.5.5
+scipy==1.18.1
+trimesh==5.2.6
+# Geometry checks and DXF badge imports
+ezdxf==1.4.5
+shapely==2.2.0

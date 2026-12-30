@@ -42,6 +42,21 @@ hardware.** The dual-port prototype required a rear USB-OTG solder bridge.
 Keep its modified USB port away from PCs. The Waveshare worked without
 soldering. **Never connect its USB-C port to a PC while using PoE.**
 
+## Print the V3 PoE stand
+
+![V3 CAD render on a studio desk with 15 illuminated example controls](cad/images/night.jpg)
+
+The V3 stand holds the MK.2 Scissor at 49.7°. The Waveshare
+ESP32-S3-POE-ETH-M and PoE Module (B) sit flat under the keys.
+A short USB-C lead loops back into the stand, leaving one Ethernet
+cable to run across the desk. Use [the Ethernet build](deckz-eth.yaml).
+
+Start with the [fit plate and print guide](cad/Printing.md), then
+[assemble the stand](cad/Assembly.md). The seat, badge retainers,
+ports and carrier passed sample prints. Full assembly and cooling
+still need testing. See the [editable CAD](cad/README.md) or download
+the [manufactured parts STEP](cad/step/deckz.step).
+
 ## Get started
 
 Use a [tagged source release](https://github.com/danielclasen/deckz/releases)
@@ -78,5 +93,5 @@ and its [patent grant](https://github.com/webmproject/libwebp/blob/v1.6.0/PATENT
 The [Satellite preview test](docs/BUILDING.md#satellite-preview-test)
 uses a separate checkout of [Companion](https://github.com/bitfocus/companion).
 
-This repository distributes source only. Review all dependency terms,
+Firmware is distributed as source only. Review all dependency terms,
 including GPLv3 obligations for ESPHome C++, before distributing firmware.
